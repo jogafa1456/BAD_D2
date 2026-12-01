@@ -4,9 +4,9 @@ window.__D2MOD_V7_LOADED = true;
 
 const D2ZH_VERSION = 'V9大神精簡版';
 window.__D2ZH_VERSION = D2ZH_VERSION;
-const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/genki517/d2-survivors-tool/refs/heads/main/temper-dict.js';
-const D2ED_SHINRA_MOD_URL = 'https://raw.githubusercontent.com/genki517/d2-survivors-tool/refs/heads/main/god.js';
-const D2ED_PULL_MOD_URL = 'https://raw.githubusercontent.com/genki517/d2-survivors-tool/refs/heads/main/pick.js';
+const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/dictionary.js';
+const D2ED_SHINRA_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Shen_Luo.js';
+const D2ED_PULL_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Tun_Tian.js';
 const UI_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';
 const D2ED = {
 player: null, extras: null, world: null, build: null,
@@ -1464,7 +1464,7 @@ card.append(modal);
 }
 
 /* ================= 模組化爬塔助手（V0） ================= */
-const D2ED_TOWER_MOD_URL = 'https://raw.githubusercontent.com/genki517/d2-survivors-tool/refs/heads/main/red.js';
+const D2ED_TOWER_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Auto.js';
 
 function d2edTowerInstall() {
 if (window.TowerHelperV0) return window.TowerHelperV0;
@@ -1556,7 +1556,7 @@ if (typeof portal.y === 'number' && typeof player.y === 'number') {
 player.y = portal.y;
 moved = true;
 }
-if (player.sprite && portal.sprite && typeof player.sprite.x === 'number' && typeof portal.sprite.x === 'number') {
+if (player.sprite && portal.sprite && typeof player.sprite.x === 'number' && typeof player.sprite.x === 'number') {
 player.sprite.x = portal.sprite.x;
 player.sprite.y = portal.sprite.y;
 moved = true;
