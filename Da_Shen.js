@@ -7,6 +7,7 @@ window.__D2ZH_VERSION = D2ZH_VERSION;
 const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/dictionary.js';
 const D2ED_SHINRA_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Shen_Luo.js';
 const D2ED_PULL_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Tun_Tian.js';
+const D2ED_SPEED_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/speed.js';
 const UI_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';
 const D2ED = {
 player: null, extras: null, world: null, build: null,
@@ -1458,7 +1459,7 @@ const close = () => modal.remove();
 modal.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '裝備創造提醒' },
 d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '請小心使用此功能，會影響遊戲終局體驗。'),
 d2edEl('div', { class: 'd2ed-row' },
-d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: () => { close(); d2ecShow(); } }, '確定'),
+d2edEl('button', { type: 'button', class: 'd2ec-main', onclick: () => { close(); d2ecShow(); } }, '確定'),
 d2edEl('button', { type: 'button', onclick: close }, '取消'))));
 card.append(modal);
 }
@@ -1850,6 +1851,292 @@ d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
 d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? '啟動中' : '已關閉'}`)));
 }
 
+/* ================= 模組化加速助手 ================= */
+function d2edSpeedInstall() {
+if (window.__D2_SPEED_HELPER__) return window.__D2_SPEED_HELPER__;
+
+const MIN_SPEED = 1.0;
+const MAX_SPEED = 3.0;
+const STEP = 0.25;
+
+let currentSpeed = 1.0;
+let savedSpeedBefore429 = null;
+let isProtected = false;
+let protectTimer = null;
+let windowOpen = false;
+let activeHooks = false;
+
+let lastRealTs = null;
+let lastVirtTs = null;
+
+let savedRAF = null;
+let savedFetch = null;
+let savedXHROpen = null;
+let savedXHRSend = null;
+
+let uiRefs = null;
+let onMouseMove = null;
+let onMouseUp = null;
+
+function syncPanelButtons() {
+if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
+}
+
+function installHooks() {
+if (activeHooks) return;
+activeHooks = true;
+
+savedRAF = window.requestAnimationFrame;
+savedFetch = window.fetch;
+savedXHROpen = XMLHttpRequest.prototype.open;
+savedXHRSend = XMLHttpRequest.prototype.send;
+
+const baseRAF = savedRAF.bind(window);
+const baseFetch = savedFetch.bind(window);
+const baseXHROpen = savedXHROpen;
+const baseXHRSend = savedXHRSend;
+
+window.requestAnimationFrame = (callback) => {
+return baseRAF((realTimestamp) => {
+if (!windowOpen || !activeHooks) {
+callback(realTimestamp);
+return;
+}
+if (lastRealTs === null) {
+lastRealTs = realTimestamp;
+lastVirtTs = realTimestamp;
+} else {
+const delta = realTimestamp - lastRealTs;
+lastVirtTs += delta * currentSpeed;
+lastRealTs = realTimestamp;
+}
+callback(lastVirtTs);
+});
+};
+
+window.fetch = async (...args) => {
+const response = await baseFetch(...args);
+if (windowOpen && activeHooks) {
+const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+if (url.includes('/api/save') && response.status === 429) {
+trigger429Protection();
+}
+}
+return response;
+};
+
+XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+this._d2SpdUrl = url || '';
+return baseXHROpen.apply(this, [method, url, ...rest]);
+};
+XMLHttpRequest.prototype.send = function(...args) {
+this.addEventListener('load', function() {
+if (windowOpen && activeHooks && this._d2SpdUrl && this._d2SpdUrl.includes('/api/save') && this.status === 429) {
+trigger429Protection();
+}
+});
+return baseXHRSend.apply(this, args);
+};
+}
+
+function uninstallHooks() {
+if (!activeHooks) return;
+if (savedRAF) { window.requestAnimationFrame = savedRAF; savedRAF = null; }
+if (savedFetch) { window.fetch = savedFetch; savedFetch = null; }
+if (savedXHROpen) { XMLHttpRequest.prototype.open = savedXHROpen; savedXHROpen = null; }
+if (savedXHRSend) { XMLHttpRequest.prototype.send = savedXHRSend; savedXHRSend = null; }
+activeHooks = false;
+lastRealTs = null;
+lastVirtTs = null;
+}
+
+function clearProtectTimer() {
+if (protectTimer) {
+clearTimeout(protectTimer);
+protectTimer = null;
+}
+}
+
+function updateUI() {
+if (!uiRefs) return;
+const { valEl, statusEl, panel } = uiRefs;
+valEl.textContent = `${currentSpeed.toFixed(2)}x`;
+if (isProtected) {
+valEl.style.color = '#f87171';
+statusEl.textContent = '⚠️429已降1.00x';
+statusEl.style.color = '#f87171';
+panel.style.borderColor = '#ef4444';
+} else {
+valEl.style.color = currentSpeed > 1.0 ? '#4ade80' : '#e2e8f0';
+statusEl.textContent = '存檔監控中';
+statusEl.style.color = '#94a3b8';
+panel.style.borderColor = '#8c6d3f';
+}
+}
+
+function setSpeed(newSpeed, fromProtection = false) {
+const clamped = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(newSpeed * 100) / 100));
+currentSpeed = clamped;
+
+if (currentSpeed === 1.0 && lastRealTs !== null) {
+lastVirtTs = lastRealTs;
+}
+
+if (!fromProtection) {
+isProtected = false;
+savedSpeedBefore429 = null;
+clearProtectTimer();
+}
+updateUI();
+}
+
+function trigger429Protection() {
+if (!windowOpen || !activeHooks) return;
+if (!isProtected) {
+savedSpeedBefore429 = currentSpeed > 1.0 ? currentSpeed : 1.5;
+}
+isProtected = true;
+setSpeed(1.0, true);
+console.warn('[變速保護] 偵測到 429 限流，已強制降至 1.00x 保護存檔 15 秒');
+
+clearProtectTimer();
+protectTimer = setTimeout(() => {
+protectTimer = null;
+if (!windowOpen || !activeHooks) return;
+isProtected = false;
+const restoreTarget = savedSpeedBefore429 || 1.5;
+savedSpeedBefore429 = null;
+setSpeed(restoreTarget, false);
+}, 15000);
+}
+
+function destroyWindowOnly() {
+if (onMouseMove) { window.removeEventListener('mousemove', onMouseMove); onMouseMove = null; }
+if (onMouseUp) { window.removeEventListener('mouseup', onMouseUp); onMouseUp = null; }
+document.getElementById('d2-speed-panel')?.remove();
+uiRefs = null;
+windowOpen = false;
+}
+
+function createWindow() {
+destroyWindowOnly();
+windowOpen = true;
+
+const panel = document.createElement('div');
+panel.id = 'd2-speed-panel';
+Object.assign(panel.style, {
+position: 'fixed',
+top: '44px',
+left: '12px',
+zIndex: '2147483646',
+background: 'rgba(20, 20, 24, 0.92)',
+border: '1px solid #8c6d3f',
+borderRadius: '6px',
+padding: '6px 10px',
+color: '#f0e6d2',
+fontFamily: UI_FONT,
+fontSize: '13px',
+display: 'flex',
+alignItems: 'center',
+gap: '6px',
+boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
+userSelect: 'none',
+cursor: 'move'
+});
+
+const btnStyle = 'background:#3a2e1f; color:#f5d796; border:1px solid #8c6d3f; border-radius:4px; padding:2px 7px; cursor:pointer; font-weight:bold;';
+panel.innerHTML = `
+<span style="color:#c8aa6e; font-weight:bold;">⚡變速</span>
+<button id="d2-spd-down" style="${btnStyle}">-0.25</button>
+<span id="d2-spd-val" style="min-width:46px; text-align:center; font-weight:bold; color:#e2e8f0;">1.00x</span>
+<button id="d2-spd-up" style="${btnStyle}">+0.25</button>
+<button id="d2-spd-reset" style="${btnStyle} margin-left:2px; color:#cbd5e1;">1.0x</button>
+<span id="d2-spd-status" style="font-size:11px; color:#94a3b8; margin-left:4px;">存檔監控中</span>
+`;
+document.body.appendChild(panel);
+
+const valEl = panel.querySelector('#d2-spd-val');
+const statusEl = panel.querySelector('#d2-spd-status');
+uiRefs = { panel, valEl, statusEl };
+
+panel.querySelector('#d2-spd-down').onclick = (e) => { e.stopPropagation(); setSpeed(currentSpeed - STEP); };
+panel.querySelector('#d2-spd-up').onclick = (e) => { e.stopPropagation(); setSpeed(currentSpeed + STEP); };
+panel.querySelector('#d2-spd-reset').onclick = (e) => { e.stopPropagation(); setSpeed(1.0); };
+
+let isDragging = false, offsetX = 0, offsetY = 0;
+panel.addEventListener('mousedown', (e) => {
+if (e.target.tagName === 'BUTTON') return;
+isDragging = true;
+offsetX = e.clientX - panel.getBoundingClientRect().left;
+offsetY = e.clientY - panel.getBoundingClientRect().top;
+});
+onMouseMove = (e) => {
+if (!isDragging) return;
+panel.style.left = `${Math.max(0, e.clientX - offsetX)}px`;
+panel.style.top = `${Math.max(0, e.clientY - offsetY)}px`;
+};
+onMouseUp = () => { isDragging = false; };
+window.addEventListener('mousemove', onMouseMove);
+window.addEventListener('mouseup', onMouseUp);
+
+updateUI();
+}
+
+const api = {
+isOpen() {
+return windowOpen;
+},
+isActive() {
+return windowOpen || activeHooks;
+},
+getSpeed() {
+return currentSpeed;
+},
+openWindow() {
+installHooks();
+createWindow();
+syncPanelButtons();
+return api;
+},
+closeAndStop() {
+clearProtectTimer();
+isProtected = false;
+savedSpeedBefore429 = null;
+currentSpeed = 1.0;
+destroyWindowOnly();
+uninstallHooks();
+syncPanelButtons();
+},
+setSpeed(v) {
+setSpeed(v);
+}
+};
+
+window.__D2_SPEED_HELPER__ = api;
+window.__D2_SPEED_CTRL__ = { setSpeed: (v) => api.setSpeed(v) };
+return api;
+}
+
+function d2edSpeedSection() {
+const speedHelper = d2edSpeedInstall();
+const active = speedHelper.isActive();
+const launch = () => {
+speedHelper.openWindow();
+d2edToast('已開啟加速助手視窗');
+};
+const closeStop = () => {
+speedHelper.closeAndStop();
+d2edToast('已關閉加速助手並完全停用');
+};
+return d2edEl('section', { class: 'd2ed-sec' },
+d2edEl('h3', {}, '加速助手（遊戲變速與 429 保護）'),
+d2edEl('p', { class: 'd2ed-note' }, '按下啟動後彈出加速助手視窗；按下關閉會關閉視窗、還原 1.00x 變速並完全解除加速與監控。'),
+d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
+d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '啟動'),
+d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
+d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? `啟動中（${speedHelper.getSpeed().toFixed(2)}x）` : '已關閉'}`)));
+}
+
 function d2edRender() {
 const body = D2ED.panel && D2ED.panel.querySelector('.d2ed-body');
 if (!body) return;
@@ -2137,6 +2424,7 @@ d2edLoadRemoteScript(D2ED_TEMPER_DICT_URL, 'temper-dict.js');
 d2edLoadRemoteScript(D2ED_SHINRA_MOD_URL, '神羅天征模組');
 d2edLoadRemoteScript(D2ED_PULL_MOD_URL, '吞天模組');
 D2ED.mod.registerSection(d2edTowerSection);
+D2ED.mod.registerSection(d2edSpeedSection);
 D2ED.forge = { game: D2GAME, show: d2ieShow, entries: d2ieEntries, select: d2ieSelect, lines: d2ieAnvilLines };
 d2edKeepLeaderboardOff();
 
@@ -2289,3 +2577,4 @@ initDefaultPositions();
 
 d2edInstall();
 })();
+```[cite: 1, 2]
