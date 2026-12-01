@@ -2577,4 +2577,3 @@ initDefaultPositions();
 
 d2edInstall();
 })();
-```[cite: 1, 2]
