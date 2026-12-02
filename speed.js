@@ -1,9 +1,10 @@
 (() => {
     if (window.__D2_SPEED_CTRL__) {
-        console.log('[變速控制] 面板已存在');
+        console.log('[變速控制 V1] 面板已存在');
         return;
     }
 
+    const VER = 'V1';
     const MIN_SPEED = 1.0;
     const MAX_SPEED = 3.0;
     const STEP = 0.25;
@@ -121,7 +122,7 @@
 
     const btnStyle = 'background:#3a2e1f; color:#f5d796; border:1px solid #8c6d3f; border-radius:4px; padding:2px 7px; cursor:pointer; font-weight:bold;';
     panel.innerHTML = `
-        <span style="color:#c8aa6e; font-weight:bold;">⚡變速</span>
+        <span style="color:#c8aa6e; font-weight:bold;">⚡變速(${VER})</span>
         <button id="d2-spd-down" style="${btnStyle}">-0.25</button>
         <span id="d2-spd-val" style="min-width:46px; text-align:center; font-weight:bold; color:#e2e8f0;">1.00x</span>
         <button id="d2-spd-up" style="${btnStyle}">+0.25</button>
@@ -166,7 +167,11 @@
     });
     window.addEventListener('mouseup', () => { isDragging = false; });
 
-    window.__D2_SPEED_CTRL__ = { setSpeed };
+    window.__D2_SPEED_CTRL__ = {
+        version: VER,
+        setSpeed,
+        getSpeed: () => currentSpeed
+    };
     updateUI();
-    console.log('[變速控制 V2.3] 已載入（僅劫持 RAF 時間戳，保留原生 performance.now / Date.now）');
+    console.log(`[變速控制 ${VER}] 已載入（已開放倍率介面供外部模組連動）`);
 })();
