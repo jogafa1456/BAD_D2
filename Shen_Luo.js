@@ -2,11 +2,14 @@ void (function D2MOD_SHINRA_DUAL() {
   if (window.__D2MOD_SHINRA_LOADED) return;
   window.__D2MOD_SHINRA_LOADED = true;
 
-  const VER = 'V2';
+  const VER = 'V3';
   const NAME = '神羅天征';
   const DIST = 200;
   const ANGLE = 0;
   const GAP = 4;
+
+  const BASE_INTERVAL_MS = 1000;
+  const MIN_INTERVAL_MS = 150;
 
   const AUTO_KEY = 'd2ed:神羅天征Auto';
   const POS_KEY = 'd2ed:神羅天征Pos';
@@ -58,6 +61,16 @@ void (function D2MOD_SHINRA_DUAL() {
     return w?.enemies && w?.player ? w : null;
   }
 
+  function getCurrentSpeed() {
+    const spd = Number(window.__D2_SPEED_CTRL__?.getSpeed?.());
+    return Number.isFinite(spd) && spd > 0 ? spd : 1;
+  }
+
+  function getPullIntervalMs() {
+    const speed = getCurrentSpeed();
+    return Math.max(MIN_INTERVAL_MS, Math.round(BASE_INTERVAL_MS / speed));
+  }
+
   function setAnchor(dist = DIST, angle = ANGLE) {
     const w = getWorld();
     if (!w?.player) return null;
@@ -97,20 +110,35 @@ void (function D2MOD_SHINRA_DUAL() {
 
   function notify(msg) {
     if (hToast) hToast(msg);
-    else console.log('[神羅天征]', msg);
+    else console.log(`[${NAME} ${VER}]`, msg);
   }
 
-  setInterval(() => {
-    if (state.auto && inRun()) pullEnemies(DIST, ANGLE, false);
-  }, 1000);
+  let autoTimer = null;
+  function scheduleNextPull() {
+    if (autoTimer) {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+    }
+    autoTimer = setTimeout(() => {
+      if (state.auto && inRun()) {
+        pullEnemies(DIST, ANGLE, false);
+      }
+      scheduleNextPull();
+    }, getPullIntervalMs());
+  }
+  scheduleNextPull();
 
   function renderHostSection() {
     const on = state.auto;
+    const speed = getCurrentSpeed();
+    const intervalMs = getPullIntervalMs();
+
     const toggle = () => {
       state.auto = !on;
       try { localStorage.setItem(AUTO_KEY, state.auto ? '1' : '0'); } catch (e) { alert('無法儲存設定：' + e); return; }
+      if (state.auto) scheduleNextPull();
       if (hRender) hRender();
-      notify(state.auto ? '自動神羅天征已開啟' : '自動神羅天征已關閉');
+      notify(state.auto ? `自動神羅天征已開啟（目前 ${speed.toFixed(2)}x / ${intervalMs}ms）` : '自動神羅天征已關閉');
     };
     const reAnchorPull = () => {
       const res = pullEnemies(DIST, ANGLE, true);
@@ -127,8 +155,8 @@ void (function D2MOD_SHINRA_DUAL() {
       : '尚未鎖定座標（首次吸怪將自動記住目前角色右邊 200）';
 
     return hEl('section', { class: 'd2ed-sec' },
-      hEl('h3', {}, `神羅天征（${VER} 鎖定座標吸怪）`),
-      hEl('p', { class: 'd2ed-note' }, `${anchorInfo}。人物走動時怪物仍吸往已鎖定座標；點「定點」可重新記住目前角色右邊 ${DIST} 距離的位置並吸怪。`),
+      hEl('h3', {}, `神羅天征（${VER} 鎖定座標吸怪・變速同步）`),
+      hEl('p', { class: 'd2ed-note' }, `${anchorInfo}。目前吸怪週期：${intervalMs}ms（加速倍率 ${speed.toFixed(2)}x）。人物走動時怪物仍吸往已鎖定座標；點「定點」可重新記住目前角色右邊 ${DIST} 距離的位置並吸怪。`),
       hEl('div', { class: 'd2ed-row' },
         hEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉自動神羅天征' : '開啟自動神羅天征'),
         hEl('button', { type: 'button', onclick: reAnchorPull }, '定點並吸怪'),
@@ -168,7 +196,7 @@ void (function D2MOD_SHINRA_DUAL() {
     };
 
     const updateLabel = () => {
-      btn.textContent = tempText || `${NAME}[${state.anchor ? '鎖' : '未鎖'}] (自動:${state.auto ? '開' : '關'})`;
+      btn.textContent = tempText || `${NAME}${VER}[${state.anchor ? '鎖' : '未鎖'}] (自動:${state.auto ? '開' : '關'})`;
       anchorBtn.textContent = anchorTempText || '定點';
       syncPairPositions();
     };
@@ -245,6 +273,7 @@ void (function D2MOD_SHINRA_DUAL() {
       if (suppressClick) return;
       state.auto = !state.auto;
       try { localStorage.setItem(AUTO_KEY, state.auto ? '1' : '0'); } catch (_) {}
+      if (state.auto) scheduleNextPull();
       tempText = '';
       updateLabel();
     });
@@ -261,5 +290,5 @@ void (function D2MOD_SHINRA_DUAL() {
     window.addEventListener('resize', syncPairPositions);
   }
 
-  window.__D2MOD_SHINRA = { version: VER, dist: DIST, angle: ANGLE, setAnchor, pull: pullEnemies, state };
+  window.__D2MOD_SHINRA = { version: VER, dist: DIST, angle: ANGLE, setAnchor, pull: pullEnemies, getPullIntervalMs, state };
 })();
