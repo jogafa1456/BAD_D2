@@ -1,15 +1,13 @@
-void (function D2MOD_V8_LITE() {
-if (window.__D2MOD_V7_LOADED) return;
-window.__D2MOD_V7_LOADED = true;
+void (function D2MOD_V11_LITE() {
+if (window.__D2MOD_V11_LOADED) return;
+window.__D2MOD_V11_LOADED = true;
 
-const D2ZH_VERSION = 'V10大神精簡版';
+const D2ZH_VERSION = 'V11大神精簡版';
 window.__D2ZH_VERSION = D2ZH_VERSION;
 const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/dictionary.js';
-const D2ED_SHINRA_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Shen_Luo.js';
-const D2ED_PULL_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Tun_Tian.js';
-const D2ED_SPEED_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/speed.js';
 const D2ED_TOWER_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Auto.js';
 const UI_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';
+
 const D2ED = {
 player: null, extras: null, world: null, build: null,
 added: new WeakMap(), changed: new WeakMap(), kept: new WeakSet(),
@@ -35,6 +33,7 @@ if (typeof d2edSyncLinkedState === 'function') d2edSyncLinkedState();
 }
 }
 };
+
 const D2ED_SAVE_KEY = 'd2-survivors/save/v1';
 const D2ED_ELEMENTS = ['fire', 'cold', 'lightning', 'poison', 'magic'];
 const D2ED_ATTR_BASE = {
@@ -84,15 +83,43 @@ return !!D2ED.player && !document.body.classList.contains('no-run');
 }
 function d2edGet(path) {
 const p = D2ED.player;
-if (path === 'crit') return D2ED.extras ? D2ED.extras.crit : NaN;
+if (!p) return NaN;
+if (path === 'crit') return D2ED.extras && typeof D2ED.extras.crit === 'number' ? D2ED.extras.crit : NaN;
 const [a, b] = path.split('.');
-return b ? p[a][b] : p[a];
+if (b) return p[a] && typeof p[a] === 'object' ? p[a][b] : NaN;
+return p[a];
 }
 function d2edSet(path, v) {
 const p = D2ED.player;
-if (path === 'crit') { if (D2ED.extras) D2ED.extras.crit = v; return; }
+if (!p) return;
+if (path === 'crit') {
+if (D2ED.extras) D2ED.extras.crit = v;
+return;
+}
 const [a, b] = path.split('.');
-if (b) p[a][b] = v; else p[a] = v;
+if (b) {
+if (!p[a] || typeof p[a] !== 'object') p[a] = {};
+p[a][b] = v;
+} else {
+p[a] = v;
+}
+}
+function d2edEnforceLockedFields() {
+if (!d2edInRun() || !D2ED.player) return;
+const chg = D2ED.changed.get(D2ED.player);
+if (!chg) return;
+for (const [path, v] of Object.entries(chg)) {
+if (path === 'life') continue;
+if (typeof v === 'number' && Number.isFinite(v)) {
+const cur = d2edGet(path);
+if (Number.isFinite(cur) && Math.abs(cur - v) > 1e-6) {
+d2edSet(path, v);
+}
+}
+}
+if (typeof D2ED.player.maxLife === 'number' && typeof D2ED.player.life === 'number' && D2ED.player.life > D2ED.player.maxLife) {
+D2ED.player.life = D2ED.player.maxLife;
+}
 }
 function d2edBuildInstall() {
 if (Object.prototype.hasOwnProperty('unspent')) return;
@@ -104,10 +131,12 @@ set(v) { Object.defineProperty(this, 'unspent', { value: v, writable: true, enum
 }
 function d2edBuildOf(p) {
 const b = D2ED.build;
-return b && b.kit && b.kit.id === p.cls && b.attributes && typeof b.attributes.strength === 'number' ? b : null;
+return p && b && b.kit && b.kit.id === p.cls && b.attributes && typeof b.attributes.strength === 'number' ? b : null;
 }
 function d2edAttribute(attr, n) {
 const p = D2ED.player;
+if (!p) return false;
+if (!p.mastery || typeof p.mastery !== 'object') p.mastery = {};
 const build = d2edBuildOf(p);
 if (build) {
 const h = build.history || (build.history = []);
@@ -121,18 +150,18 @@ build.attributes[attr] -= 5;
 if (!n) return false;
 }
 if (attr === 'strength') {
-p.mastery.physical += 0.05 * n;
+p.mastery.physical = (p.mastery.physical || 0) + 0.05 * n;
 p.strDamage = (p.strDamage || 0) + 0.05 * n;
 } else if (attr === 'dexterity') {
-if (D2ED.extras) D2ED.extras.crit += 0.01 * n;
+if (D2ED.extras && typeof D2ED.extras.crit === 'number') D2ED.extras.crit += 0.01 * n;
 p.dexDamage = (p.dexDamage || 0) + 0.03 * n;
 p.dexterity = (p.dexterity || 0) + 5 * n;
 } else if (attr === 'vitality') {
 const life = (D2ED_LIFE_PER_VIT[p.cls] || 6) * 5 * n;
-p.maxLife = Math.max(1, p.maxLife + life);
-p.life = Math.max(1, Math.min(p.maxLife, p.life + life));
+p.maxLife = Math.max(1, (p.maxLife || 1) + life);
+p.life = Math.max(1, Math.min(p.maxLife, (p.life || 1) + life));
 } else if (attr === 'energy') {
-for (const el of D2ED_ELEMENTS) p.mastery[el] += 0.05 * n;
+for (const el of D2ED_ELEMENTS) p.mastery[el] = (p.mastery[el] || 0) + 0.05 * n;
 p.energyDamage = (p.energyDamage || 0) + 0.05 * n;
 }
 const added = D2ED.added.get(p) || {};
@@ -160,17 +189,17 @@ function d2edPresetsWrite(list) {
 try { localStorage.setItem(D2ED_PRESET_KEY, JSON.stringify(list)); return true; } catch (e) { alert('無法儲存組合：' + e); return false; }
 }
 function d2edPresetApply(p, preset) {
-for (const [path] of D2ED_FIELDS) {
-const v = preset.fields[path];
-if (typeof v === 'number' && Number.isFinite(v)) { d2edSet(path, v); d2edChanged(p)[path] = v; }
-}
-if (typeof preset.fields.maxLife === 'number') p.life = Math.min(p.life, p.maxLife);
 const added = D2ED.added.get(p) || {};
 let short = false;
 for (const attr of ['strength', 'dexterity', 'vitality', 'energy']) {
 const n = Math.trunc(((preset.attrs[attr] || 0) - (added[attr] || 0)) / 5);
 if (n && !d2edAttribute(attr, n)) short = true;
 }
+for (const [path] of D2ED_FIELDS) {
+const v = preset.fields[path];
+if (typeof v === 'number' && Number.isFinite(v)) { d2edSet(path, v); d2edChanged(p)[path] = v; }
+}
+if (typeof preset.fields.maxLife === 'number') p.life = Math.min(p.life, p.maxLife);
 const now = D2ED.added.get(p) || {};
 if (['strength', 'dexterity', 'vitality', 'energy'].some(a => (now[a] || 0) !== (preset.attrs[a] || 0))) short = true;
 return !short;
@@ -184,17 +213,20 @@ function d2edKeepApply(p) {
 const keep = d2edKeepRead();
 if (!keep || D2ED.player !== p || D2ED.kept.has(p) || !d2edUnlocked() || !d2edInRun()) return;
 D2ED.kept.add(p);
+const build = d2edBuildOf(p);
+if (build && (build.history || []).length) {
+D2ED.added.set(p, { ...keep.attrs });
+} else {
+for (const [attr, points] of Object.entries(keep.attrs)) {
+const n = Math.trunc(points / 5);
+if (n && ['strength', 'dexterity', 'vitality', 'energy'].includes(attr)) d2edAttribute(attr, n);
+}
+}
 for (const [path] of D2ED_FIELDS) {
 const v = keep.fields[path];
 if (typeof v === 'number' && Number.isFinite(v)) { d2edSet(path, v); d2edChanged(p)[path] = v; }
 }
 if (typeof keep.fields.maxLife === 'number') p.life = p.maxLife;
-const build = d2edBuildOf(p);
-if (build && (build.history || []).length) D2ED.added.set(p, { ...keep.attrs });
-else for (const [attr, points] of Object.entries(keep.attrs)) {
-const n = Math.trunc(points / 5);
-if (n && ['strength', 'dexterity', 'vitality', 'energy'].includes(attr)) d2edAttribute(attr, n);
-}
 if (D2ED.panel) d2edRender();
 }
 function d2edKeepNotice() {
@@ -300,7 +332,8 @@ box.append(d2edEl('p', { class: 'd2ed-note' }, '屬性加減跟升級時選屬�
 const grid = d2edEl('div', { class: 'd2ed-grid' });
 const inputs = [];
 for (const [path, name, hint, digits] of D2ED_FIELDS) {
-const input = d2edEl('input', { type: 'number', step: digits ? String(1 / 10 ** digits) : '1', value: d2edRound(d2edGet(path), digits) });
+const curVal = d2edGet(path);
+const input = d2edEl('input', { type: 'number', step: digits ? String(1 / 10 ** digits) : '1', value: d2edRound(curVal, digits) });
 input.dataset.shown = input.value;
 inputs.push([path, input]);
 grid.append(d2edEl('label', {}, d2edEl('span', {}, name, hint ? d2edEl('small', {}, hint) : ''), input));
@@ -308,11 +341,19 @@ grid.append(d2edEl('label', {}, d2edEl('span', {}, name, hint ? d2edEl('small', 
 const apply = () => {
 let n = 0;
 for (const [path, input] of inputs) {
-const v = Number(input.value);
-if (input.value === '' || !Number.isFinite(v) || input.value === input.dataset.shown) continue;
-if (Math.abs(v - d2edGet(path)) > 1e-9) { d2edSet(path, v); d2edChanged(p)[path] = v; n++; }
+const rawStr = String(input.value ?? '').trim();
+if (rawStr === '') continue;
+const v = Number(rawStr);
+if (!Number.isFinite(v)) continue;
+const prevShown = Number(input.dataset.shown);
+const changedFromShown = rawStr !== input.dataset.shown || (Number.isFinite(prevShown) && Math.abs(v - prevShown) > 1e-9);
+if (!changedFromShown) continue;
+d2edSet(path, v);
+d2edChanged(p)[path] = v;
+n++;
 }
-if (p.life > p.maxLife) p.life = p.maxLife;
+if (typeof p.maxLife === 'number' && typeof p.life === 'number' && p.life > p.maxLife) p.life = p.maxLife;
+d2edEnforceLockedFields();
 remember();
 d2edRender();
 d2edToast(n ? `已套用 ${n} 項` : '下面的欄位沒有變更（上方屬性 ±5 按下就已生效）');
@@ -1447,12 +1488,11 @@ d2edEl('button', { type: 'button', onclick: close }, '取消'))));
 card.append(modal);
 }
 
-/* ================= 模組化爬塔高手（對接 Auto.js） ================= */
+/* ================= 保留遠端加載：爬塔高手（Auto.js） ================= */
 function d2edTowerInstall() {
 if (window.__D2_TOWER_HELPER__) return window.__D2_TOWER_HELPER__;
 
 let windowOpen = false;
-let loadedOnce = false;
 let cachedCode = '';
 
 function syncPanelButtons() {
@@ -1499,7 +1539,6 @@ if (!res.ok) throw new Error('HTTP ' + res.status);
 cachedCode = await res.text();
 }
 eval(cachedCode);
-loadedOnce = true;
 return true;
 }
 
@@ -1557,7 +1596,7 @@ d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
 d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? '啟動中' : '已關閉'}`)));
 }
 
-/* ================= 模組化加速助手 ================= */
+/* ================= 內建整合：加速助手（遊戲變速與 429 保護） ================= */
 function d2edSpeedInstall() {
 if (window.__D2_SPEED_HELPER__) return window.__D2_SPEED_HELPER__;
 
@@ -1586,6 +1625,15 @@ let onMouseUp = null;
 
 function syncPanelButtons() {
 if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
+}
+
+function broadcastSpeed() {
+window.__D2_CURRENT_SPEED__ = currentSpeed;
+try {
+window.dispatchEvent(new CustomEvent('d2:speed-change', {
+detail: { speed: currentSpeed, isProtected }
+}));
+} catch (_) {}
 }
 
 function installHooks() {
@@ -1694,6 +1742,7 @@ savedSpeedBefore429 = null;
 clearProtectTimer();
 }
 updateUI();
+broadcastSpeed();
 }
 
 function trigger429Protection() {
@@ -1786,6 +1835,7 @@ window.addEventListener('mousemove', onMouseMove);
 window.addEventListener('mouseup', onMouseUp);
 
 updateUI();
+broadcastSpeed();
 }
 
 const api = {
@@ -1811,6 +1861,7 @@ savedSpeedBefore429 = null;
 currentSpeed = 1.0;
 destroyWindowOnly();
 uninstallHooks();
+broadcastSpeed();
 syncPanelButtons();
 },
 setSpeed(v) {
@@ -1819,7 +1870,8 @@ setSpeed(v);
 };
 
 window.__D2_SPEED_HELPER__ = api;
-window.__D2_SPEED_CTRL__ = { setSpeed: (v) => api.setSpeed(v) };
+window.__D2_SPEED_CTRL__ = { setSpeed: (v) => api.setSpeed(v), getSpeed: () => api.getSpeed() };
+broadcastSpeed();
 return api;
 }
 
@@ -1843,7 +1895,210 @@ d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
 d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? `啟動中（${speedHelper.getSpeed().toFixed(2)}x）` : '已關閉'}`)));
 }
 
+/* ================= 內建整合：神羅天征（V3-SYNC）與吞天（V5） ================= */
+function d2edShinraAndPullInstall() {
+if (window.__D2ED_SHINRA_PULL_INSTALLED) return;
+window.__D2ED_SHINRA_PULL_INSTALLED = true;
+
+const SHINRA_DIST = 200;
+const SHINRA_ANGLE = 0;
+const SHINRA_BASE_INTERVAL_MS = 1000;
+const SHINRA_MIN_INTERVAL_MS = 150;
+const SHINRA_AUTO_KEY = 'd2ed:神羅天征Auto';
+const PULL_AUTO_KEY = 'd2ed:endPull';
+
+const shinraState = {
+auto: false,
+anchor: null,
+lastActualGapMs: null,
+lastPullTs: 0
+};
+try { shinraState.auto = localStorage.getItem(SHINRA_AUTO_KEY) === '1'; } catch (_) {}
+
+const pullState = {
+auto: true
+};
+try { pullState.auto = localStorage.getItem(PULL_AUTO_KEY) !== '0'; } catch (_) {}
+
+function getWorldObj() {
+return D2ED.world || window.__foundWorld || null;
+}
+
+function getSpeedInfoForShinra() {
+const ctrl = window.__D2_SPEED_CTRL__;
+if (ctrl && typeof ctrl.getSpeed === 'function') {
+const spd = Number(ctrl.getSpeed());
+if (Number.isFinite(spd) && spd > 0) return { linked: true, speed: spd };
+}
+const globalSpd = Number(window.__D2_CURRENT_SPEED__);
+if (Number.isFinite(globalSpd) && globalSpd > 0) return { linked: true, speed: globalSpd };
+const domVal = document.getElementById('d2-spd-val')?.textContent;
+if (domVal) {
+const parsed = parseFloat(domVal.replace(/[^\d.]/g, ''));
+if (Number.isFinite(parsed) && parsed > 0) return { linked: true, speed: parsed };
+}
+return { linked: false, speed: 1.0 };
+}
+
+function getShinraIntervalMs() {
+const { linked, speed } = getSpeedInfoForShinra();
+const intervalMs = Math.max(SHINRA_MIN_INTERVAL_MS, Math.round(SHINRA_BASE_INTERVAL_MS / speed));
+return { linked, speed, intervalMs };
+}
+
+function setShinraAnchor(dist = SHINRA_DIST, angle = SHINRA_ANGLE) {
+const w = getWorldObj();
+if (!w?.player) return null;
+shinraState.anchor = {
+x: w.player.x + Math.cos(angle) * dist,
+y: w.player.y + Math.sin(angle) * dist
+};
+d2edSyncLinkedState();
+return shinraState.anchor;
+}
+
+function pullEnemies(dist = SHINRA_DIST, angle = SHINRA_ANGLE, forceNewAnchor = false) {
+const w = getWorldObj();
+if (!w?.enemies) return { pulled: 0, ready: false, lockedNow: false, anchor: shinraState.anchor };
+
+let lockedNow = false;
+let cur = shinraState.anchor;
+if (forceNewAnchor || !cur) {
+cur = setShinraAnchor(dist, angle);
+lockedNow = !!cur;
+}
+if (!cur) return { pulled: 0, ready: false, lockedNow: false, anchor: null };
+
+let pulled = 0;
+for (const e of w.enemies) {
+if (!e || typeof e.x !== 'number' || typeof e.y !== 'number') continue;
+if (e.dead || (typeof e.hp === 'number' && e.hp <= 0)) continue;
+e.x = cur.x;
+e.y = cur.y;
+pulled++;
+}
+return { pulled, ready: true, lockedNow, anchor: cur };
+}
+
+let shinraTimer = null;
+function scheduleShinra(immediate = false) {
+if (shinraTimer) { clearTimeout(shinraTimer); shinraTimer = null; }
+const { intervalMs } = getShinraIntervalMs();
+shinraTimer = setTimeout(() => {
+if (shinraState.auto && d2edInRun()) {
+const now = performance.now();
+if (shinraState.lastPullTs > 0) shinraState.lastActualGapMs = Math.round(now - shinraState.lastPullTs);
+shinraState.lastPullTs = now;
+pullEnemies(SHINRA_DIST, SHINRA_ANGLE, false);
+} else {
+shinraState.lastPullTs = 0;
+shinraState.lastActualGapMs = null;
+}
+d2edEnforceLockedFields();
+scheduleShinra(false);
+}, immediate ? 0 : intervalMs);
+}
+
+window.addEventListener('d2:speed-change', () => {
+if (shinraState.auto) scheduleShinra(false);
+});
+scheduleShinra(false);
+
+function pullItemsAndChests() {
+const w = getWorldObj();
+if (!w?.pickups || !w?.player) return { items: 0, chests: 0, total: 0 };
+let items = 0, chests = 0;
+for (const p of w.pickups) {
+if (!p || p.dead) continue;
+if (p.kind === 'item') {
+p.x = w.player.x + (Math.random() - 0.5) * 16;
+p.y = w.player.y + (Math.random() - 0.5) * 16;
+items++;
+} else if (p.kind === 'chest') {
+p.x = w.player.x + (Math.random() - 0.5) * 20;
+p.y = w.player.y + (Math.random() - 0.5) * 20;
+chests++;
+}
+}
+return { items, chests, total: items + chests };
+}
+
+setInterval(() => {
+d2edEnforceLockedFields();
+if (!d2edInRun() || !pullState.auto) return;
+pullItemsAndChests();
+}, 1000);
+
+function shinraSection() {
+const on = shinraState.auto;
+const { linked, speed, intervalMs } = getShinraIntervalMs();
+const linkText = linked ? `已掛鉤(${speed.toFixed(2)}x)` : '未掛鉤(預設1.00x)';
+const actualText = shinraState.lastActualGapMs != null ? ` / 實測:${shinraState.lastActualGapMs}ms` : '';
+
+const toggle = () => {
+shinraState.auto = !on;
+shinraState.lastPullTs = 0;
+shinraState.lastActualGapMs = null;
+try { localStorage.setItem(SHINRA_AUTO_KEY, shinraState.auto ? '1' : '0'); } catch (e) { alert('無法儲存設定：' + e); return; }
+if (shinraState.auto) scheduleShinra(true);
+d2edRender();
+d2edToast(shinraState.auto ? `自動神羅天征已開啟（${linkText}・間隔 ${intervalMs}ms）` : '自動神羅天征已關閉');
+};
+const reAnchorPull = () => {
+const res = pullEnemies(SHINRA_DIST, SHINRA_ANGLE, true);
+d2edRender();
+d2edToast(!res.ready ? '尚未抓到怪物或角色資料' : `已定點（右200）並吸取 ${res.pulled} 隻怪`);
+};
+const pullNow = () => {
+const res = pullEnemies(SHINRA_DIST, SHINRA_ANGLE, false);
+d2edRender();
+d2edToast(!res.ready ? '尚未抓到怪物或角色資料' : res.pulled ? `神羅天征已吸取 ${res.pulled} 隻怪` : '目前沒有可吸取的怪物');
+};
+const anchorInfo = shinraState.anchor
+? `已鎖定座標 (${shinraState.anchor.x.toFixed(0)}, ${shinraState.anchor.y.toFixed(0)})`
+: '尚未鎖定座標（首次吸怪將自動記住目前角色右邊 200）';
+
+return d2edEl('section', { class: 'd2ed-sec' },
+d2edEl('h3', {}, '神羅天征（V3 鎖定座標吸怪・變速同步）'),
+d2edEl('p', { class: 'd2ed-note' }, `${anchorInfo}。狀態：${linkText}｜目標間隔：${intervalMs}ms${actualText}。`),
+d2edEl('div', { class: 'd2ed-row' },
+d2edEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉自動神羅天征' : '開啟自動神羅天征'),
+d2edEl('button', { type: 'button', onclick: reAnchorPull }, '定點並吸怪'),
+d2edEl('button', { type: 'button', onclick: pullNow }, '立即吸怪'),
+d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `自動：${on ? '開' : '關'}（${intervalMs}ms）`)));
+}
+
+function pullSection() {
+const on = pullState.auto;
+const toggle = () => {
+pullState.auto = !on;
+try { localStorage.setItem(PULL_AUTO_KEY, pullState.auto ? '1' : '0'); } catch (e) { alert('無法儲存設定：' + e); return; }
+d2edRender();
+d2edToast(pullState.auto ? '自動吞天已開啟' : '自動吞天已關閉');
+};
+const triggerPull = () => {
+const res = pullItemsAndChests();
+d2edToast(res.total ? `已吞天 ${res.items} 物 / ${res.chests} 箱` : '目前沒有可吞天的道具或寶箱');
+};
+return d2edEl('section', { class: 'd2ed-sec' },
+d2edEl('h3', {}, '吞天（自動吸物與寶箱）'),
+d2edEl('p', { class: 'd2ed-note' }, '開啟後每秒自動把地上裝備與未開啟寶箱拉到腳邊，也可隨時手動立即吞天。'),
+d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
+d2edEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉自動吞天' : '開啟自動吞天'),
+d2edEl('button', { type: 'button', onclick: triggerPull }, '立即吞天'),
+d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `自動：${on ? '開' : '關'}`)));
+}
+
+D2ED.mod.registerSection(shinraSection);
+D2ED.mod.registerSection(pullSection);
+D2ED.mod.setAnchorHandler(() => pullEnemies(SHINRA_DIST, SHINRA_ANGLE, true));
+D2ED.mod.setAnchorStateGetter(() => !!shinraState.anchor);
+window.__D2MOD_SHINRA = { version: 'V3-SYNC', dist: SHINRA_DIST, angle: SHINRA_ANGLE, setAnchor: setShinraAnchor, pull: pullEnemies, getPullIntervalMs: getShinraIntervalMs, state: shinraState };
+window.__D2MOD_ENDPULL_V5 = { pull: pullItemsAndChests, setAuto: (v) => { pullState.auto = !!v; try { localStorage.setItem(PULL_AUTO_KEY, pullState.auto ? '1' : '0'); } catch (_) {} d2edRender(); }, state: pullState };
+}
+
 function d2edRender() {
+d2edEnforceLockedFields();
 const body = D2ED.panel && D2ED.panel.querySelector('.d2ed-body');
 if (!body) return;
 const inRun = !document.body.classList.contains('no-run');
@@ -2126,16 +2381,6 @@ window.__D2ED = D2ED;
 d2edBuildInstall();
 d2ecWorldInstall();
 d2gameInstall();
-await Promise.all([
-d2edLoadRemoteScript(D2ED_TEMPER_DICT_URL, 'temper-dict.js'),
-d2edLoadRemoteScript(D2ED_SHINRA_MOD_URL, '神羅天征模組'),
-d2edLoadRemoteScript(D2ED_PULL_MOD_URL, '吞天模組')
-]);
-D2ED.mod.registerSection(d2edTowerSection);
-D2ED.mod.registerSection(d2edSpeedSection);
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-D2ED.forge = { game: D2GAME, show: d2ieShow, entries: d2ieEntries, select: d2ieSelect, lines: d2ieAnvilLines };
-d2edKeepLeaderboardOff();
 
 const rawGet = WeakMap.prototype.get;
 WeakMap.prototype.get = function (key) {
@@ -2150,6 +2395,15 @@ D2ED.world = key;
 }
 return v;
 };
+
+d2edShinraAndPullInstall();
+D2ED.mod.registerSection(d2edTowerSection);
+D2ED.mod.registerSection(d2edSpeedSection);
+if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
+D2ED.forge = { game: D2GAME, show: d2ieShow, entries: d2ieEntries, select: d2ieSelect, lines: d2ieAnvilLines };
+d2edKeepLeaderboardOff();
+
+await d2edLoadRemoteScript(D2ED_TEMPER_DICT_URL, 'temper-dict.js');
 
 const style = document.createElement('style');
 style.textContent = `
