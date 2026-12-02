@@ -1,5 +1,5 @@
 void (function D2MOD_SHINRA_DUAL() {
-  if (window.__D2MOD_SHINRA_LOADED) return;
+  if (window.__D2MOD_SHINRA_LOADED && window.__D2MOD_SHINRA?.version === 'V3-SYNC') return;
   window.__D2MOD_SHINRA_LOADED = true;
 
   const VER = 'V3';
@@ -36,7 +36,9 @@ void (function D2MOD_SHINRA_DUAL() {
   const state = {
     world: null,
     auto: false,
-    anchor: null
+    anchor: null,
+    lastActualGapMs: null,
+    lastPullTs: 0
   };
 
   try { state.auto = localStorage.getItem(AUTO_KEY) === '1'; } catch (_) {}
@@ -61,14 +63,30 @@ void (function D2MOD_SHINRA_DUAL() {
     return w?.enemies && w?.player ? w : null;
   }
 
-  function getCurrentSpeed() {
-    const spd = Number(window.__D2_SPEED_CTRL__?.getSpeed?.());
-    return Number.isFinite(spd) && spd > 0 ? spd : 1;
+  function getSpeedInfo() {
+    const ctrl = window.__D2_SPEED_CTRL__;
+    if (ctrl && typeof ctrl.getSpeed === 'function') {
+      const spd = Number(ctrl.getSpeed());
+      if (Number.isFinite(spd) && spd > 0) return { linked: true, speed: spd };
+    }
+    const globalSpd = Number(window.__D2_CURRENT_SPEED__);
+    if (Number.isFinite(globalSpd) && globalSpd > 0) {
+      return { linked: true, speed: globalSpd };
+    }
+    const domVal = document.getElementById('d2-spd-val')?.textContent;
+    if (domVal) {
+      const parsed = parseFloat(domVal.replace(/[^\d.]/g, ''));
+      if (Number.isFinite(parsed) && parsed > 0) {
+        return { linked: true, speed: parsed };
+      }
+    }
+    return { linked: false, speed: 1.0 };
   }
 
   function getPullIntervalMs() {
-    const speed = getCurrentSpeed();
-    return Math.max(MIN_INTERVAL_MS, Math.round(BASE_INTERVAL_MS / speed));
+    const { linked, speed } = getSpeedInfo();
+    const intervalMs = Math.max(MIN_INTERVAL_MS, Math.round(BASE_INTERVAL_MS / speed));
+    return { linked, speed, intervalMs };
   }
 
   function setAnchor(dist = DIST, angle = ANGLE) {
@@ -114,31 +132,53 @@ void (function D2MOD_SHINRA_DUAL() {
   }
 
   let autoTimer = null;
-  function scheduleNextPull() {
+  let refreshUIHook = null;
+
+  function scheduleNextPull(immediate = false) {
     if (autoTimer) {
       clearTimeout(autoTimer);
       autoTimer = null;
     }
+    const { intervalMs } = getPullIntervalMs();
+    const delay = immediate ? 0 : intervalMs;
     autoTimer = setTimeout(() => {
       if (state.auto && inRun()) {
+        const now = performance.now();
+        if (state.lastPullTs > 0) {
+          state.lastActualGapMs = Math.round(now - state.lastPullTs);
+        }
+        state.lastPullTs = now;
         pullEnemies(DIST, ANGLE, false);
+      } else {
+        state.lastPullTs = 0;
+        state.lastActualGapMs = null;
       }
-      scheduleNextPull();
-    }, getPullIntervalMs());
+      if (refreshUIHook) refreshUIHook();
+      scheduleNextPull(false);
+    }, delay);
   }
-  scheduleNextPull();
+
+  window.addEventListener('d2:speed-change', () => {
+    if (refreshUIHook) refreshUIHook();
+    if (state.auto) scheduleNextPull(false);
+  });
+
+  scheduleNextPull(false);
 
   function renderHostSection() {
     const on = state.auto;
-    const speed = getCurrentSpeed();
-    const intervalMs = getPullIntervalMs();
+    const { linked, speed, intervalMs } = getPullIntervalMs();
+    const linkText = linked ? `已掛鉤(${speed.toFixed(2)}x)` : '未掛鉤(預設1.00x)';
+    const actualText = state.lastActualGapMs != null ? ` / 實測:${state.lastActualGapMs}ms` : '';
 
     const toggle = () => {
       state.auto = !on;
+      state.lastPullTs = 0;
+      state.lastActualGapMs = null;
       try { localStorage.setItem(AUTO_KEY, state.auto ? '1' : '0'); } catch (e) { alert('無法儲存設定：' + e); return; }
-      if (state.auto) scheduleNextPull();
+      if (state.auto) scheduleNextPull(true);
       if (hRender) hRender();
-      notify(state.auto ? `自動神羅天征已開啟（目前 ${speed.toFixed(2)}x / ${intervalMs}ms）` : '自動神羅天征已關閉');
+      notify(state.auto ? `自動神羅天征已開啟（${linkText}・間隔 ${intervalMs}ms）` : '自動神羅天征已關閉');
     };
     const reAnchorPull = () => {
       const res = pullEnemies(DIST, ANGLE, true);
@@ -156,19 +196,25 @@ void (function D2MOD_SHINRA_DUAL() {
 
     return hEl('section', { class: 'd2ed-sec' },
       hEl('h3', {}, `神羅天征（${VER} 鎖定座標吸怪・變速同步）`),
-      hEl('p', { class: 'd2ed-note' }, `${anchorInfo}。目前吸怪週期：${intervalMs}ms（加速倍率 ${speed.toFixed(2)}x）。人物走動時怪物仍吸往已鎖定座標；點「定點」可重新記住目前角色右邊 ${DIST} 距離的位置並吸怪。`),
+      hEl('p', { class: 'd2ed-note' }, `${anchorInfo}。狀態：${linkText}｜目標間隔：${intervalMs}ms${actualText}。`),
       hEl('div', { class: 'd2ed-row' },
         hEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉自動神羅天征' : '開啟自動神羅天征'),
         hEl('button', { type: 'button', onclick: reAnchorPull }, '定點並吸怪'),
         hEl('button', { type: 'button', onclick: pullNow }, '立即吸怪'),
-        hEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `自動：${on ? '開' : '關'}`)));
+        hEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `自動：${on ? '開' : '關'}（${intervalMs}ms）`)));
   }
 
   if (hasHostMod) {
+    refreshUIHook = () => { if (hRender) hRender(); };
     host.mod.registerSection(renderHostSection);
     host.mod.setAnchorHandler(() => pullEnemies(DIST, ANGLE, true));
     host.mod.setAnchorStateGetter(() => !!state.anchor);
   } else {
+    const oldAnchor = document.getElementById('d2-shinra-anchor-btn');
+    const oldBtn = document.getElementById('d2-shinra-tensei-btn');
+    if (oldAnchor) oldAnchor.remove();
+    if (oldBtn) oldBtn.remove();
+
     const baseStyle = 'position:fixed;top:42px;right:12px;left:auto;z-index:2147483646;height:24px;padding:0 8px;background:linear-gradient(180deg,#3a2e1c,#1a140c);border:1px solid #8f743e;border-radius:4px;color:#e8dcc0;text-shadow:1px 1px 0 #000,-1px 0 #000,0 -1px #000;box-shadow:0 3px 8px rgba(0,0,0,.55);cursor:grab;font:bold 10px "Microsoft JhengHei UI",sans-serif;letter-spacing:0.5px;white-space:nowrap;touch-action:none;user-select:none;-webkit-user-select:none';
     const anchorBtn = document.createElement('button');
     anchorBtn.id = 'd2-shinra-anchor-btn';
@@ -196,10 +242,14 @@ void (function D2MOD_SHINRA_DUAL() {
     };
 
     const updateLabel = () => {
-      btn.textContent = tempText || `${NAME}${VER}[${state.anchor ? '鎖' : '未鎖'}] (自動:${state.auto ? '開' : '關'})`;
+      const { linked, speed, intervalMs } = getPullIntervalMs();
+      const linkBadge = linked ? `🔗${speed.toFixed(2)}x` : '未掛鉤';
+      const actualBadge = state.lastActualGapMs != null ? `/${state.lastActualGapMs}ms` : '';
+      btn.textContent = tempText || `${NAME}${VER}[${state.anchor ? '鎖' : '未鎖'}] 自動:${state.auto ? '開' : '關'} [${linkBadge}・${intervalMs}ms${actualBadge}]`;
       anchorBtn.textContent = anchorTempText || '定點';
       syncPairPositions();
     };
+    refreshUIHook = updateLabel;
 
     const applySavedPos = () => {
       try {
@@ -272,8 +322,10 @@ void (function D2MOD_SHINRA_DUAL() {
       e.preventDefault(); e.stopPropagation();
       if (suppressClick) return;
       state.auto = !state.auto;
+      state.lastPullTs = 0;
+      state.lastActualGapMs = null;
       try { localStorage.setItem(AUTO_KEY, state.auto ? '1' : '0'); } catch (_) {}
-      if (state.auto) scheduleNextPull();
+      if (state.auto) scheduleNextPull(true);
       tempText = '';
       updateLabel();
     });
@@ -290,5 +342,5 @@ void (function D2MOD_SHINRA_DUAL() {
     window.addEventListener('resize', syncPairPositions);
   }
 
-  window.__D2MOD_SHINRA = { version: VER, dist: DIST, angle: ANGLE, setAnchor, pull: pullEnemies, getPullIntervalMs, state };
+  window.__D2MOD_SHINRA = { version: 'V3-SYNC', dist: DIST, angle: ANGLE, setAnchor, pull: pullEnemies, getPullIntervalMs, state };
 })();
