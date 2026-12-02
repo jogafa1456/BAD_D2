@@ -1,5 +1,5 @@
 (() => {
-    if (window.__D2_SPEED_CTRL__) {
+    if (window.__D2_SPEED_CTRL__ && window.__D2_SPEED_CTRL__.version === 'V1') {
         console.log('[變速控制 V1] 面板已存在');
         return;
     }
@@ -14,21 +14,27 @@
     let isProtected = false;
     let protectTimer = null;
 
-    const realPerfNow = performance.now.bind(performance);
     const realRAF = window.requestAnimationFrame.bind(window);
     const realSetTimeout = window.setTimeout.bind(window);
     const realFetch = window.fetch.bind(window);
 
-    // 僅針對 RAF 時間戳做平滑累積，切回 1.0x 時直接對齊真實時間
     let lastRealTs = null;
     let lastVirtTs = null;
+
+    function broadcastSpeed() {
+        window.__D2_CURRENT_SPEED__ = currentSpeed;
+        try {
+            window.dispatchEvent(new CustomEvent('d2:speed-change', {
+                detail: { speed: currentSpeed, isProtected }
+            }));
+        } catch (_) {}
+    }
 
     function setSpeed(newSpeed, fromProtection = false) {
         const clamped = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(newSpeed * 100) / 100));
         currentSpeed = clamped;
 
         if (currentSpeed === 1.0 && lastRealTs !== null) {
-            // 回到 1.0x 時直接同步為真實時間戳，消除累積偏移
             lastVirtTs = lastRealTs;
         }
 
@@ -41,6 +47,7 @@
             }
         }
         updateUI();
+        broadcastSpeed();
     }
 
     window.requestAnimationFrame = (callback) => {
@@ -97,6 +104,9 @@
         });
         return origXHRSend.apply(this, args);
     };
+
+    const oldPanel = document.getElementById('d2-speed-panel');
+    if (oldPanel) oldPanel.remove();
 
     const panel = document.createElement('div');
     panel.id = 'd2-speed-panel';
@@ -173,5 +183,6 @@
         getSpeed: () => currentSpeed
     };
     updateUI();
-    console.log(`[變速控制 ${VER}] 已載入（已開放倍率介面供外部模組連動）`);
+    broadcastSpeed();
+    console.log(`[變速控制 ${VER}] 已載入並廣播倍率狀態`);
 })();
