@@ -1,8 +1,8 @@
-void (function D2MOD_V11_LITE() {
-if (window.__D2MOD_V11_LOADED) return;
-window.__D2MOD_V11_LOADED = true;
+void (function D2MOD_V12_LITE() {
+if (window.__D2MOD_V12_LOADED) return;
+window.__D2MOD_V12_LOADED = true;
 
-const D2ZH_VERSION = 'V11大神精簡版';
+const D2ZH_VERSION = 'V12大神精簡版';
 window.__D2ZH_VERSION = D2ZH_VERSION;
 const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/dictionary.js';
 const D2ED_TOWER_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Auto.js';
@@ -11,25 +11,15 @@ const UI_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", 
 const D2ED = {
 player: null, extras: null, world: null, build: null,
 added: new WeakMap(), changed: new WeakMap(), kept: new WeakSet(),
-button: null, anchorBtn: null, panel: null, presetName: '',
+button: null, panel: null, presetName: '',
 el: null, render: null, toast: null, inRun: null, readSave: null, syncLinkedState: null,
 mod: {
 sections: [],
-anchorHandler: null,
-anchorStateGetter: null,
 registerSection(fn) {
 if (typeof fn === 'function' && !this.sections.includes(fn)) {
 this.sections.push(fn);
 if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
 }
-},
-setAnchorHandler(fn) {
-this.anchorHandler = typeof fn === 'function' ? fn : null;
-if (typeof d2edSyncLinkedState === 'function') d2edSyncLinkedState();
-},
-setAnchorStateGetter(fn) {
-this.anchorStateGetter = typeof fn === 'function' ? fn : null;
-if (typeof d2edSyncLinkedState === 'function') d2edSyncLinkedState();
 }
 }
 };
@@ -1895,207 +1885,9 @@ d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
 d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? `啟動中（${speedHelper.getSpeed().toFixed(2)}x）` : '已關閉'}`)));
 }
 
-/* ================= 內建整合：神羅天征（V3-SYNC）與吞天（V5） ================= */
-function d2edShinraAndPullInstall() {
-if (window.__D2ED_SHINRA_PULL_INSTALLED) return;
-window.__D2ED_SHINRA_PULL_INSTALLED = true;
-
-const SHINRA_DIST = 200;
-const SHINRA_ANGLE = 0;
-const SHINRA_BASE_INTERVAL_MS = 1000;
-const SHINRA_MIN_INTERVAL_MS = 150;
-const SHINRA_AUTO_KEY = 'd2ed:神羅天征Auto';
-const PULL_AUTO_KEY = 'd2ed:endPull';
-
-const shinraState = {
-auto: false,
-anchor: null,
-lastActualGapMs: null,
-lastPullTs: 0
-};
-try { shinraState.auto = localStorage.getItem(SHINRA_AUTO_KEY) === '1'; } catch (_) {}
-
-const pullState = {
-auto: true
-};
-try { pullState.auto = localStorage.getItem(PULL_AUTO_KEY) !== '0'; } catch (_) {}
-
-function getWorldObj() {
-return D2ED.world || window.__foundWorld || null;
-}
-
-function getSpeedInfoForShinra() {
-const ctrl = window.__D2_SPEED_CTRL__;
-if (ctrl && typeof ctrl.getSpeed === 'function') {
-const spd = Number(ctrl.getSpeed());
-if (Number.isFinite(spd) && spd > 0) return { linked: true, speed: spd };
-}
-const globalSpd = Number(window.__D2_CURRENT_SPEED__);
-if (Number.isFinite(globalSpd) && globalSpd > 0) return { linked: true, speed: globalSpd };
-const domVal = document.getElementById('d2-spd-val')?.textContent;
-if (domVal) {
-const parsed = parseFloat(domVal.replace(/[^\d.]/g, ''));
-if (Number.isFinite(parsed) && parsed > 0) return { linked: true, speed: parsed };
-}
-return { linked: false, speed: 1.0 };
-}
-
-function getShinraIntervalMs() {
-const { linked, speed } = getSpeedInfoForShinra();
-const intervalMs = Math.max(SHINRA_MIN_INTERVAL_MS, Math.round(SHINRA_BASE_INTERVAL_MS / speed));
-return { linked, speed, intervalMs };
-}
-
-function setShinraAnchor(dist = SHINRA_DIST, angle = SHINRA_ANGLE) {
-const w = getWorldObj();
-if (!w?.player) return null;
-shinraState.anchor = {
-x: w.player.x + Math.cos(angle) * dist,
-y: w.player.y + Math.sin(angle) * dist
-};
-d2edSyncLinkedState();
-return shinraState.anchor;
-}
-
-function pullEnemies(dist = SHINRA_DIST, angle = SHINRA_ANGLE, forceNewAnchor = false) {
-const w = getWorldObj();
-if (!w?.enemies) return { pulled: 0, ready: false, lockedNow: false, anchor: shinraState.anchor };
-
-let lockedNow = false;
-let cur = shinraState.anchor;
-if (forceNewAnchor || !cur) {
-cur = setShinraAnchor(dist, angle);
-lockedNow = !!cur;
-}
-if (!cur) return { pulled: 0, ready: false, lockedNow: false, anchor: null };
-
-let pulled = 0;
-for (const e of w.enemies) {
-if (!e || typeof e.x !== 'number' || typeof e.y !== 'number') continue;
-if (e.dead || (typeof e.hp === 'number' && e.hp <= 0)) continue;
-e.x = cur.x;
-e.y = cur.y;
-pulled++;
-}
-return { pulled, ready: true, lockedNow, anchor: cur };
-}
-
-let shinraTimer = null;
-function scheduleShinra(immediate = false) {
-if (shinraTimer) { clearTimeout(shinraTimer); shinraTimer = null; }
-const { intervalMs } = getShinraIntervalMs();
-shinraTimer = setTimeout(() => {
-if (shinraState.auto && d2edInRun()) {
-const now = performance.now();
-if (shinraState.lastPullTs > 0) shinraState.lastActualGapMs = Math.round(now - shinraState.lastPullTs);
-shinraState.lastPullTs = now;
-pullEnemies(SHINRA_DIST, SHINRA_ANGLE, false);
-} else {
-shinraState.lastPullTs = 0;
-shinraState.lastActualGapMs = null;
-}
-d2edEnforceLockedFields();
-scheduleShinra(false);
-}, immediate ? 0 : intervalMs);
-}
-
-window.addEventListener('d2:speed-change', () => {
-if (shinraState.auto) scheduleShinra(false);
-});
-scheduleShinra(false);
-
-function pullItemsAndChests() {
-const w = getWorldObj();
-if (!w?.pickups || !w?.player) return { items: 0, chests: 0, total: 0 };
-let items = 0, chests = 0;
-for (const p of w.pickups) {
-if (!p || p.dead) continue;
-if (p.kind === 'item') {
-p.x = w.player.x + (Math.random() - 0.5) * 16;
-p.y = w.player.y + (Math.random() - 0.5) * 16;
-items++;
-} else if (p.kind === 'chest') {
-p.x = w.player.x + (Math.random() - 0.5) * 20;
-p.y = w.player.y + (Math.random() - 0.5) * 20;
-chests++;
-}
-}
-return { items, chests, total: items + chests };
-}
-
 setInterval(() => {
 d2edEnforceLockedFields();
-if (!d2edInRun() || !pullState.auto) return;
-pullItemsAndChests();
 }, 1000);
-
-function shinraSection() {
-const on = shinraState.auto;
-const { linked, speed, intervalMs } = getShinraIntervalMs();
-const linkText = linked ? `已掛鉤(${speed.toFixed(2)}x)` : '未掛鉤(預設1.00x)';
-const actualText = shinraState.lastActualGapMs != null ? ` / 實測:${shinraState.lastActualGapMs}ms` : '';
-
-const toggle = () => {
-shinraState.auto = !on;
-shinraState.lastPullTs = 0;
-shinraState.lastActualGapMs = null;
-try { localStorage.setItem(SHINRA_AUTO_KEY, shinraState.auto ? '1' : '0'); } catch (e) { alert('無法儲存設定：' + e); return; }
-if (shinraState.auto) scheduleShinra(true);
-d2edRender();
-d2edToast(shinraState.auto ? `自動神羅天征已開啟（${linkText}・間隔 ${intervalMs}ms）` : '自動神羅天征已關閉');
-};
-const reAnchorPull = () => {
-const res = pullEnemies(SHINRA_DIST, SHINRA_ANGLE, true);
-d2edRender();
-d2edToast(!res.ready ? '尚未抓到怪物或角色資料' : `已定點（右200）並吸取 ${res.pulled} 隻怪`);
-};
-const pullNow = () => {
-const res = pullEnemies(SHINRA_DIST, SHINRA_ANGLE, false);
-d2edRender();
-d2edToast(!res.ready ? '尚未抓到怪物或角色資料' : res.pulled ? `神羅天征已吸取 ${res.pulled} 隻怪` : '目前沒有可吸取的怪物');
-};
-const anchorInfo = shinraState.anchor
-? `已鎖定座標 (${shinraState.anchor.x.toFixed(0)}, ${shinraState.anchor.y.toFixed(0)})`
-: '尚未鎖定座標（首次吸怪將自動記住目前角色右邊 200）';
-
-return d2edEl('section', { class: 'd2ed-sec' },
-d2edEl('h3', {}, '神羅天征（V3 鎖定座標吸怪・變速同步）'),
-d2edEl('p', { class: 'd2ed-note' }, `${anchorInfo}。狀態：${linkText}｜目標間隔：${intervalMs}ms${actualText}。`),
-d2edEl('div', { class: 'd2ed-row' },
-d2edEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉自動神羅天征' : '開啟自動神羅天征'),
-d2edEl('button', { type: 'button', onclick: reAnchorPull }, '定點並吸怪'),
-d2edEl('button', { type: 'button', onclick: pullNow }, '立即吸怪'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `自動：${on ? '開' : '關'}（${intervalMs}ms）`)));
-}
-
-function pullSection() {
-const on = pullState.auto;
-const toggle = () => {
-pullState.auto = !on;
-try { localStorage.setItem(PULL_AUTO_KEY, pullState.auto ? '1' : '0'); } catch (e) { alert('無法儲存設定：' + e); return; }
-d2edRender();
-d2edToast(pullState.auto ? '自動吞天已開啟' : '自動吞天已關閉');
-};
-const triggerPull = () => {
-const res = pullItemsAndChests();
-d2edToast(res.total ? `已吞天 ${res.items} 物 / ${res.chests} 箱` : '目前沒有可吞天的道具或寶箱');
-};
-return d2edEl('section', { class: 'd2ed-sec' },
-d2edEl('h3', {}, '吞天（自動吸物與寶箱）'),
-d2edEl('p', { class: 'd2ed-note' }, '開啟後每秒自動把地上裝備與未開啟寶箱拉到腳邊，也可隨時手動立即吞天。'),
-d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
-d2edEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉自動吞天' : '開啟自動吞天'),
-d2edEl('button', { type: 'button', onclick: triggerPull }, '立即吞天'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `自動：${on ? '開' : '關'}`)));
-}
-
-D2ED.mod.registerSection(shinraSection);
-D2ED.mod.registerSection(pullSection);
-D2ED.mod.setAnchorHandler(() => pullEnemies(SHINRA_DIST, SHINRA_ANGLE, true));
-D2ED.mod.setAnchorStateGetter(() => !!shinraState.anchor);
-window.__D2MOD_SHINRA = { version: 'V3-SYNC', dist: SHINRA_DIST, angle: SHINRA_ANGLE, setAnchor: setShinraAnchor, pull: pullEnemies, getPullIntervalMs: getShinraIntervalMs, state: shinraState };
-window.__D2MOD_ENDPULL_V5 = { pull: pullItemsAndChests, setAuto: (v) => { pullState.auto = !!v; try { localStorage.setItem(PULL_AUTO_KEY, pullState.auto ? '1' : '0'); } catch (_) {} d2edRender(); }, state: pullState };
-}
 
 function d2edRender() {
 d2edEnforceLockedFields();
@@ -2143,26 +1935,12 @@ d2edOpen();
 }
 
 const D2ED_SYS_POS_KEY = 'd2ed:大神系統Pos';
-const PAIR_GAP = 4;
-let anchorTempText = '';
-let anchorTempTimer = null;
-
-function d2edSyncAnchorLabel() {
-if (D2ED.anchorBtn) {
-D2ED.anchorBtn.textContent = anchorTempText || '定點';
-}
-}
 
 function d2edSyncLinkedState() {
 const open = !!D2ED.panel;
-const hasAnchor = typeof D2ED.mod.anchorStateGetter === 'function' ? !!D2ED.mod.anchorStateGetter() : false;
 if (D2ED.button) {
 D2ED.button.style.borderColor = open ? '#f0c94a' : '#8f743e';
 }
-if (D2ED.anchorBtn) {
-D2ED.anchorBtn.style.borderColor = open ? '#f0c94a' : (hasAnchor ? '#68d391' : '#c7a45f');
-}
-d2edSyncAnchorLabel();
 }
 
 function readSavedPos(key) {
@@ -2194,59 +1972,43 @@ height
 };
 }
 
-function getLinkedPairRect() {
+function getButtonRect() {
 const b = D2ED.button;
-const ab = D2ED.anchorBtn;
 if (!b) return null;
 const bRect = b.getBoundingClientRect();
 const bw = bRect.width || 64;
 const bh = bRect.height || 24;
-const aRect = ab ? ab.getBoundingClientRect() : null;
-const aw = (aRect && aRect.width) || 32;
-const ah = (aRect && aRect.height) || 24;
 let bLeft = parseFloat(b.style.left);
 let bTop = parseFloat(b.style.top);
 if (!Number.isFinite(bLeft) || !Number.isFinite(bTop)) {
 bLeft = bRect.left;
 bTop = bRect.top;
 }
-const minBLeft = ab ? (aw + PAIR_GAP) : 0;
-const clampedB = clampBox(Math.max(minBLeft, bLeft), bTop, bw, bh);
-const aLeft = ab ? Math.max(0, clampedB.left - aw - PAIR_GAP) : clampedB.left;
-const aTop = clampedB.top;
-return { bLeft: clampedB.left, bTop: clampedB.top, bw, bh, aLeft, aTop, aw, ah };
+const clampedB = clampBox(bLeft, bTop, bw, bh);
+return { bLeft: clampedB.left, bTop: clampedB.top, bw, bh };
 }
 
-function applyLinkedPairCoords(bLeft, bTop, aLeft, aTop) {
+function applyButtonCoords(bLeft, bTop) {
 if (D2ED.button) {
 D2ED.button.style.left = `${bLeft}px`;
 D2ED.button.style.top = `${bTop}px`;
 D2ED.button.style.right = 'auto';
 }
-if (D2ED.anchorBtn) {
-D2ED.anchorBtn.style.left = `${aLeft}px`;
-D2ED.anchorBtn.style.top = `${aTop}px`;
-D2ED.anchorBtn.style.right = 'auto';
-}
 }
 
 function initDefaultPositions() {
-const p = getLinkedPairRect();
+const p = getButtonRect();
 if (!p) return;
 const saved = readSavedPos(D2ED_SYS_POS_KEY);
 const defBLeft = window.innerWidth - p.bw - 12;
 const defBTop = 12;
 const targetB = saved ? clampBox(saved.left, saved.top, p.bw, p.bh) : clampBox(defBLeft, defBTop, p.bw, p.bh);
-const minBLeft = D2ED.anchorBtn ? (p.aw + PAIR_GAP) : 0;
-const bLeft = Math.max(minBLeft, targetB.left);
-const aLeft = D2ED.anchorBtn ? Math.max(0, bLeft - p.aw - PAIR_GAP) : bLeft;
-applyLinkedPairCoords(bLeft, targetB.top, aLeft, targetB.top);
+applyButtonCoords(targetB.left, targetB.top);
 }
 
-function attachLinkedPairDraggable() {
+function attachButtonDraggable() {
 const b = D2ED.button;
-const ab = D2ED.anchorBtn;
-if (!b || !ab) return;
+if (!b) return;
 let dragState = null;
 let suppressTap = false;
 
@@ -2254,9 +2016,9 @@ b.addEventListener('pointerdown', (e) => {
 if (e.button === 2) return;
 e.preventDefault();
 e.stopPropagation();
-const p = getLinkedPairRect();
+const p = getButtonRect();
 if (!p) return;
-applyLinkedPairCoords(p.bLeft, p.bTop, p.aLeft, p.aTop);
+applyButtonCoords(p.bLeft, p.bTop);
 b.style.cursor = 'grabbing';
 dragState = {
 pointerId: e.pointerId,
@@ -2266,8 +2028,6 @@ originBLeft: p.bLeft,
 originBTop: p.bTop,
 bw: p.bw,
 bh: p.bh,
-aw: p.aw,
-ah: p.ah,
 moved: false
 };
 try { b.setPointerCapture(e.pointerId); } catch (_) {}
@@ -2281,13 +2041,11 @@ const dx = e.clientX - dragState.startX;
 const dy = e.clientY - dragState.startY;
 if (!dragState.moved && Math.hypot(dx, dy) > 4) dragState.moved = true;
 if (dragState.moved) {
-const minBLeft = dragState.aw + PAIR_GAP;
-const maxBLeft = Math.max(minBLeft, window.innerWidth - dragState.bw);
-const maxBTop = Math.max(0, window.innerHeight - Math.max(dragState.bh, dragState.ah));
-const nextBLeft = Math.min(maxBLeft, Math.max(minBLeft, dragState.originBLeft + dx));
+const maxBLeft = Math.max(0, window.innerWidth - dragState.bw);
+const maxBTop = Math.max(0, window.innerHeight - dragState.bh);
+const nextBLeft = Math.min(maxBLeft, Math.max(0, dragState.originBLeft + dx));
 const nextBTop = Math.min(maxBTop, Math.max(0, dragState.originBTop + dy));
-const nextALeft = Math.max(0, nextBLeft - dragState.aw - PAIR_GAP);
-applyLinkedPairCoords(nextBLeft, nextBTop, nextALeft, nextBTop);
+applyButtonCoords(nextBLeft, nextBTop);
 }
 }, true);
 
@@ -2314,41 +2072,16 @@ e.stopPropagation();
 if (suppressTap) return;
 d2edTogglePanel();
 });
-
-ab.addEventListener('click', (e) => {
-e.preventDefault();
-e.stopPropagation();
-const handler = D2ED.mod.anchorHandler;
-if (typeof handler !== 'function') {
-anchorTempText = '未載入';
-d2edSyncLinkedState();
-clearTimeout(anchorTempTimer);
-anchorTempTimer = setTimeout(() => {
-anchorTempText = '';
-d2edSyncAnchorLabel();
-}, 1000);
-return;
-}
-const res = handler() || {};
-anchorTempText = !res.ready ? '未抓到' : `定點(${res.pulled ?? 0})`;
-d2edSyncLinkedState();
-clearTimeout(anchorTempTimer);
-anchorTempTimer = setTimeout(() => {
-anchorTempText = '';
-d2edSyncAnchorLabel();
-}, 1000);
-if (D2ED.panel) d2edRender();
-});
 }
 
 function d2edPlaceButton() {
-const btns = [D2ED.button, D2ED.anchorBtn].filter(Boolean);
-if (!btns.length) return;
+const b = D2ED.button;
+if (!b) return;
 const hidden = !!D2ED.panel || !!D2EC.overlay || !!D2IE.overlay;
-for (const el of btns) el.style.display = hidden ? 'none' : 'block';
+b.style.display = hidden ? 'none' : 'block';
 if (!hidden) {
-const p = getLinkedPairRect();
-if (p) applyLinkedPairCoords(p.bLeft, p.bTop, p.aLeft, p.aTop);
+const p = getButtonRect();
+if (p) applyButtonCoords(p.bLeft, p.bTop);
 }
 requestAnimationFrame(d2edPlaceButton);
 }
@@ -2396,7 +2129,6 @@ D2ED.world = key;
 return v;
 };
 
-d2edShinraAndPullInstall();
 D2ED.mod.registerSection(d2edTowerSection);
 D2ED.mod.registerSection(d2edSpeedSection);
 if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
@@ -2413,7 +2145,6 @@ color: #e8dcc0; text-shadow: 1px 1px 0 #000, -1px 0 #000, 0 -1px #000, 0 0 3px #
 box-shadow: 0 3px 8px rgba(0, 0, 0, .55); cursor: grab; font: bold 10px ${UI_FONT}; letter-spacing: 0.5px; white-space: nowrap;
 touch-action: none; user-select: none; -webkit-user-select: none; }
 .d2ed-top-btn:hover { color: #fff; border-color: #f0c94a; }
-.d2ed-anchor-btn { padding: 0 6px; border-color: #c7a45f; color: #f3e3b0; cursor: pointer; }
 #d2ed-overlay { position: fixed; inset: 0; z-index: 2147483647; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 12px;
 background: rgba(0,0,0,.6); font: 14px/1.5 ${UI_FONT}; color: #e8e2d0; }
 #d2ed-overlay .d2ed-card { position: relative; width: min(560px, 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column;
@@ -2515,11 +2246,10 @@ background-image: linear-gradient(#2e2216 1px, transparent 1px), linear-gradient
 document.head.append(style);
 
 D2ED.button = d2edEl('button', { id: 'd2ed-btn', class: 'd2ed-top-btn', type: 'button' }, '大神系統');
-D2ED.anchorBtn = d2edEl('button', { id: 'd2ed-shinra-anchor-btn', class: 'd2ed-top-btn d2ed-anchor-btn', type: 'button', title: '定點怪物座標（記住目前角色右邊 200 座標並吸怪）' }, '定點');
 d2edSyncLinkedState();
-document.body.append(D2ED.anchorBtn, D2ED.button);
+document.body.append(D2ED.button);
 
-attachLinkedPairDraggable();
+attachButtonDraggable();
 
 for (const type of ['mousedown', 'mouseup', 'touchstart', 'touchend']) {
 window.addEventListener(type, e => {
