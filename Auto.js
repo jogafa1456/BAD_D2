@@ -71,17 +71,17 @@
       belt: { label: '腰帶 (黃)', t: 'belt', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v5';
+    const CFG_KEY = 'ac_cfg_v6';
     const defCfg = {
       running: false,
       lowPower: true,
       antiPause: true,
       autoChest: true,
       balanceKeys: true,
-      allowNormal: true,
-      specialState: { cow: -1, tristram: 1, uberBoss: 1 },
+      specialState: { cow: -1, torch: 1 },
       mode: 'highest',
       replayFloor: 4,
+      scale: 1,
       dim: false,
       fabPos: { left: 12, top: 12 },
       lootOn: true,
@@ -97,7 +97,12 @@
 
     let saved = null;
     try {
-      saved = JSON.parse(localStorage.getItem(CFG_KEY) || localStorage.getItem('ac_cfg_v2') || 'null');
+      saved = JSON.parse(
+        localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v5') ||
+        localStorage.getItem('ac_cfg_v2') ||
+        'null'
+      );
     } catch (e) {}
 
     const normGroup = grp => {
@@ -151,14 +156,25 @@
     } catch (e) {}
 
     const normSpecial = sp => {
-      const base = { cow: -1, tristram: 1, uberBoss: 1 };
+      const base = { cow: -1, torch: 1 };
       if (!sp || typeof sp !== 'object') return base;
-      ['cow', 'tristram', 'uberBoss'].forEach(k => {
-        const v = Number(sp[k]);
-        if (v === -1 || v === 0 || v === 1) base[k] = v;
-      });
+      const cowV = Number(sp.cow);
+      if (cowV === -1 || cowV === 0 || cowV === 1) base.cow = cowV;
+
+      if (sp.torch !== undefined) {
+        const tv = Number(sp.torch);
+        if (tv === -1 || tv === 0 || tv === 1) base.torch = tv;
+      } else if (sp.tristram !== undefined || sp.uberBoss !== undefined) {
+        const legacyVals = [sp.tristram, sp.uberBoss].map(Number).filter(v => v === -1 || v === 0 || v === 1);
+        if (legacyVals.includes(1)) base.torch = 1;
+        else if (legacyVals.includes(0)) base.torch = 0;
+        else if (legacyVals.includes(-1)) base.torch = -1;
+      }
       return base;
     };
+
+    const rawScale = Number(saved?.scale);
+    const initScale = Number.isFinite(rawScale) ? Math.max(0.75, Math.min(1.35, +rawScale.toFixed(2))) : 1;
 
     const cfg = {
       ...defCfg,
@@ -166,8 +182,8 @@
       running: false,
       autoChest: saved?.autoChest !== false,
       balanceKeys: saved?.balanceKeys !== false,
-      allowNormal: saved?.allowNormal !== false,
       specialState: normSpecial(saved?.specialState),
+      scale: initScale,
       fabPos: { left: rawFabPos.left, top: rawFabPos.top },
       gearMode: ['all', 'usr', 'filter'].includes(saved?.gearMode) ? saved.gearMode : 'all',
       nameKws: Array.isArray(saved?.nameKws) ? saved.nameKws.slice(0, 5).map(s => String(s).trim()).filter(Boolean) : [],
@@ -204,10 +220,10 @@
           antiPause: cfg.antiPause,
           autoChest: cfg.autoChest,
           balanceKeys: cfg.balanceKeys,
-          allowNormal: cfg.allowNormal,
           specialState: cfg.specialState,
           mode: cfg.mode,
           replayFloor: cfg.replayFloor,
+          scale: cfg.scale,
           dim: cfg.dim,
           fabPos: cfg.fabPos,
           lootOn: cfg.lootOn,
@@ -952,7 +968,7 @@
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V5-INTEGRATED',
+      version: 'V6-INTEGRATED',
       setAnchor: setShinraAnchor,
       pullEnemies,
       resetWaveState,
@@ -969,7 +985,7 @@
 
     const stTag = D.createElement('style');
     stTag.textContent =
-      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:14px/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;color-scheme:dark;accent-color:#e5b869;}' +
+      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:14px/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;transform-origin:top left;color-scheme:dark;accent-color:#e5b869;}' +
       '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:14px;min-height:32px;padding:4px 6px;}' +
       '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:17px;height:17px;flex-shrink:0;margin:0;cursor:pointer;}' +
       '#ac-wrap label{cursor:pointer;}' +
@@ -1015,13 +1031,15 @@
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V5助手';
+    fab.textContent = 'V6助手';
 
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V5爬塔助手</span>' +
-      '<span style="display:flex;gap:6px;flex-shrink:0;">' +
+      '<div id="ac-drag"><span>:: V6爬塔助手</span>' +
+      '<span style="display:flex;gap:5px;flex-shrink:0;">' +
+      '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
+      '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
       '<span id="ac-op" class="ac-tb" data-nodrag="1" style="color:#9fd3ff;">透</span>' +
       '<span id="ac-min" class="ac-tb" data-nodrag="1" style="color:#ffd700;">－</span></span></div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#bbb;margin-bottom:7px;font-family:monospace;flex-wrap:wrap;">' +
@@ -1039,7 +1057,6 @@
       '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:54px;"> 層</label></div>' +
 
       '<div class="ac-box">' +
-      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:6px;"><input type="checkbox" id="ac-normal-ok" ' + (cfg.allowNormal ? 'checked' : '') + '> 允許進入一般恐懼關卡</label>' +
       '<div style="color:#ff9ee2;font-size:12px;font-weight:bold;margin-bottom:5px;">特殊關卡獨立設定 (✓=優先 / ✗=跳過 / 空白=一般)</div>' +
       '<div id="ac-sp-box" style="display:flex;flex-direction:column;gap:5px;"></div>' +
       '</div>' +
@@ -1144,7 +1161,6 @@
     const dbgEl = D.getElementById('ac-debug');
     const keyInfoEl = D.getElementById('ac-key-info');
     const btnEl = D.getElementById('ac-btn');
-    const normEl = D.getElementById('ac-normal-ok');
     const spBoxEl = D.getElementById('ac-sp-box');
     const bkeyEl = D.getElementById('ac-bkey');
     const chestEl = D.getElementById('ac-chest');
@@ -1155,8 +1171,7 @@
     // ==================== 特殊關卡獨立設定 UI ====================
     const specialDefs = [
       { key: 'cow', name: '乳牛關' },
-      { key: 'tristram', name: '超級崔斯特姆' },
-      { key: 'uberBoss', name: '魔母巢穴 / 苦痛熔爐 / 遺忘沙漠' }
+      { key: 'torch', name: '火炬關卡' }
     ];
 
     const renderSpecials = () => {
@@ -1187,9 +1202,8 @@
       });
     };
     renderSpecials();
-    normEl.onchange = () => { cfg.allowNormal = normEl.checked; saveCfg(); };
 
-    // ==================== 視窗位置與分頁切換 ====================
+    // ==================== 視窗縮放、位置與分頁切換 ====================
     const getVp = () => ({
       vw: D.documentElement.clientWidth || W.innerWidth,
       vh: D.documentElement.clientHeight || W.innerHeight
@@ -1252,11 +1266,29 @@
     }
 
     const applyUiStyle = () => {
+      const { vw, vh } = getVp();
+      wrap.style.transform = 'scale(' + cfg.scale + ')';
+      box.style.maxWidth = Math.max(240, Math.floor((vw - 12) / cfg.scale)) + 'px';
+      box.style.maxHeight = Math.max(260, Math.floor((vh - 16) / cfg.scale)) + 'px';
       box.style.opacity = cfg.dim ? '0.55' : '1';
       clampOrCenter();
     };
 
-    D.getElementById('ac-op').onclick = () => { cfg.dim = !cfg.dim; box.style.opacity = cfg.dim ? '0.55' : '1'; saveCfg(); };
+    D.getElementById('ac-zm-out').onclick = () => {
+      cfg.scale = Math.max(0.75, +(cfg.scale - 0.1).toFixed(2));
+      applyUiStyle();
+      saveCfg();
+    };
+    D.getElementById('ac-zm-in').onclick = () => {
+      cfg.scale = Math.min(1.35, +(cfg.scale + 0.1).toFixed(2));
+      applyUiStyle();
+      saveCfg();
+    };
+    D.getElementById('ac-op').onclick = () => {
+      cfg.dim = !cfg.dim;
+      box.style.opacity = cfg.dim ? '0.55' : '1';
+      saveCfg();
+    };
 
     const mTabBot = D.getElementById('ac-mtab-bot');
     const mTabLoot = D.getElementById('ac-mtab-loot');
@@ -1862,7 +1894,6 @@
 
     btnEl.onclick = () => {
       cfg.running = !cfg.running;
-      cfg.allowNormal = normEl.checked;
       cfg.balanceKeys = bkeyEl.checked;
       cfg.autoChest = chestEl.checked;
       cfg.lowPower = lowEl.checked;
@@ -1922,6 +1953,11 @@
       return Number(fallbackTier || 0);
     };
 
+    const hvHasKeys = (r, vOff) => {
+      const hv = [...(Array.isArray(r?.hover) ? r.hover : []), ...(Array.isArray(vOff?.hover) ? vOff.hover : [])];
+      return hv.some(h => /^Takes\b|Key of Terror.*Key of Hate.*Key of Destruction/i.test(String(h || '')));
+    };
+
     const detectSpecialKey = (r, vOff, rOff) => {
       if (vOff?.cow || rOff?.cow) return 'cow';
       const pool = [
@@ -1931,18 +1967,12 @@
         ...(Array.isArray(vOff?.hover) ? vOff.hover : [])
       ].join(' ').toLowerCase();
       if (/cow|乳牛|牛關/.test(pool)) return 'cow';
-      if (/tristram|崔斯特姆/.test(pool)) return 'tristram';
-      if (/魔母|苦痛|遺忘|matron|furnace|forgotten\s*sands/.test(pool)) return 'uberBoss';
+      if (/tristram|崔斯特姆|魔母|苦痛|遺忘|matron|furnace|forgotten\s*sands/.test(pool)) return 'torch';
       if (vOff?.uber || rOff?.uber || vOff?.finale || rOff?.finale || vOff?.cost) {
-        if (hvHasKeys(r, vOff)) return 'uberBoss';
-        return 'uberBoss';
+        if (hvHasKeys(r, vOff)) return 'torch';
+        return 'torch';
       }
       return null;
-    };
-
-    const hvHasKeys = (r, vOff) => {
-      const hv = [...(Array.isArray(r?.hover) ? r.hover : []), ...(Array.isArray(vOff?.hover) ? vOff.hover : [])];
-      return hv.some(h => /^Takes\b|Key of Terror.*Key of Hate.*Key of Destruction/i.test(String(h || '')));
     };
 
     const handleCamp = async cur => {
@@ -2028,31 +2058,29 @@
         .sort((a, b) => (b.tier - a.tier) || (a.offer - b.offer));
       if (prioList.length) {
         const pick = prioList[0];
-        setStatus('優先特殊: ' + (pick.label || pick.spKey));
+        setStatus('優先特殊: ' + (pick.label || (pick.spKey === 'torch' ? '火炬關卡' : '乳牛關')));
         cur.startAt(cur.kit, pick.row.start);
         return;
       }
 
-      // 2. 若允許進入一般恐懼關卡，依高層與鑰匙平衡排序進入
-      if (cfg.allowNormal) {
-        const normalList = terrorRows
-          .filter(c => !c.spKey && !c.skipped)
-          .sort((a, b) => {
-            if (b.tier !== a.tier) return b.tier - a.tier;
-            if (cfg.balanceKeys) {
-              if (a.hasKey !== b.hasKey) return a.hasKey ? -1 : 1;
-              if (a.keyCnt !== b.keyCnt) return a.keyCnt - b.keyCnt;
-              if (b.act !== a.act) return b.act - a.act;
-            }
-            return a.offer - b.offer;
-          });
-        if (normalList.length) {
-          const pick = normalList[0];
-          const tag = pick.hasKey ? (' (補' + keyShortByAct[pick.act] + ')') : '';
-          setStatus('進 T' + pick.tier + tag + '...');
-          cur.startAt(cur.kit, pick.row.start);
-          return;
-        }
+      // 2. 內定進入一般恐懼關卡，依高層與鑰匙平衡排序進入
+      const normalList = terrorRows
+        .filter(c => !c.spKey && !c.skipped)
+        .sort((a, b) => {
+          if (b.tier !== a.tier) return b.tier - a.tier;
+          if (cfg.balanceKeys) {
+            if (a.hasKey !== b.hasKey) return a.hasKey ? -1 : 1;
+            if (a.keyCnt !== b.keyCnt) return a.keyCnt - b.keyCnt;
+            if (b.act !== a.act) return b.act - a.act;
+          }
+          return a.offer - b.offer;
+        });
+      if (normalList.length) {
+        const pick = normalList[0];
+        const tag = pick.hasKey ? (' (補' + keyShortByAct[pick.act] + ')') : '';
+        setStatus('進 T' + pick.tier + tag + '...');
+        cur.startAt(cur.kit, pick.row.start);
+        return;
       }
 
       // 3. 一般設定（空白）的特殊關卡作為後備
@@ -2061,7 +2089,7 @@
         .sort((a, b) => (b.tier - a.tier) || (a.offer - b.offer));
       if (otherSpecial.length) {
         const pick = otherSpecial[0];
-        setStatus('前往特殊: ' + (pick.label || pick.spKey));
+        setStatus('前往特殊: ' + (pick.label || (pick.spKey === 'torch' ? '火炬關卡' : '乳牛關')));
         cur.startAt(cur.kit, pick.row.start);
         return;
       }
