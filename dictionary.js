@@ -66,7 +66,12 @@
     ['battle cry', '戰吼'],
     ['warcries', '戰吼'],
     ['leap', '跳躍'],
-    ['revive', '重生']
+    ['revive', '重生'],
+    ['berserk', '狂暴之擊'],
+    ['zeal', '熱忱打擊'],
+    ['heart of wolverine', '狼獾之心'],
+    ['attract', '致命吸引'],
+    ['cyclone armor', '氣旋護甲']
   ];
 
   const V0_RULES = [
@@ -75,6 +80,12 @@
     ],
     [/^(?:等級\s*)?(\d+)\s+Redemption\s+Aura\s+When\s+Equipped$/i, (m) =>
       hasNum(m[1]) ? `裝備時賦予等級 ${m[1]} 救贖靈氣` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Cleansing\s+Aura\s+When\s+Equipped$/i, (m) =>
+      hasNum(m[1]) ? `裝備時賦予等級 ${m[1]} 淨化靈氣` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Conviction\s+Aura\s+When\s+Equipped$/i, (m) =>
+      hasNum(m[1]) ? `裝備時賦予等級 ${m[1]} 信念靈氣` : null
     ],
     [
       /^of\s+the\s+Bear\s+on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*標記$/i,
@@ -106,6 +117,15 @@
     [/^(?:等級\s*)?(\d+)\s+Twister\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
       hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 旋風術 (${m[2]} 次)` : null
     ],
+    [/^(?:等級\s*)?(\d+)\s+Heart\s+of\s+Wolverine\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 狼獾之心 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Attract\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 致命吸引 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Cyclone\s+Armor\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 氣旋護甲 (${m[2]} 次)` : null
+    ],
     [/^([+-]?\d+(?:\.\d+)?)\s+to\s+Monster\s+Defense\s+Per\s+Hit$/i, (m) =>
       hasNum(m[1]) ? `${m[1]} 擊中使怪物防禦` : null
     ],
@@ -114,6 +134,13 @@
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
           ? `擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 傷害加深`
+          : null
+    ],
+    [
+      /^Resist\s+when\s+struck\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*Lower$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `被擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 降低抗性`
           : null
     ],
     [
@@ -177,6 +204,13 @@
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
           ? `當你殺敵時有 ${m[1]}% 機率施展等級 ${m[2]} 劇毒新星`
+          : null
+    ],
+    [
+      /^Lightning\s+when\s+you\s+Kill\s+an\s+Enemy\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*連鎖$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `當你殺敵時有 ${m[1]}% 機率施展等級 ${m[2]} 連鎖閃電`
           : null
     ],
     [/^(?:等級\s*)?(\d+)\s+Resist\s+Fire\s+Aura\s+When\s+Equipped$/i, (m) =>
@@ -387,6 +421,41 @@
           : null
     ],
     [
+      /^when\s+struck\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*狂嚎$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `被擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 狂嚎`
+          : null
+    ],
+    [
+      /^when\s+struck\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*恐懼$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `被擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 恐懼`
+          : null
+    ],
+    [
+      /^Blast\s+when\s+struck\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*心靈$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `被擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 心靈震爆`
+          : null
+    ],
+    [
+      /^when\s+struck\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*精神錯亂$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `被擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 精神錯亂`
+          : null
+    ],
+    [
+      /^on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*淬毒$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 淬毒`
+          : null
+    ],
+    [
       /^on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*閃電$/i,
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
@@ -461,6 +530,9 @@
     [/^Freezes\s+target\s*([+-]?\d+(?:\.\d+)?)$/i, (m) =>
       hasNum(m[1]) ? `凍結目標 ${fmtSign(m[1])}` : null
     ],
+    [/^凍結目標\s*([+-]?\d+(?:\.\d+)?)$/i, (m) =>
+      hasNum(m[1]) ? `凍結目標 ${fmtSign(m[1])}` : null
+    ],
     [
       /^Nova\s+on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*Frost$/i,
       (m) =>
@@ -531,7 +603,11 @@
     [/^Attacker\s+Takes\s+Damage\s+of\s*(\d+(?:\.\d+)?)$/i, (m) =>
       hasNum(m[1]) ? `攻擊者反傷 ${m[1]}` : null
     ],
+    [/^攻擊者反傷\s*(\d+(?:\.\d+)?)$/i, (m) =>
+      hasNum(m[1]) ? `攻擊者反傷 ${m[1]}` : null
+    ],
     [/^Hit\s+Blinds\s+Target$/i, () => '擊中使目標目盲'],
+    [/^擊中使目標目盲$/i, () => '擊中使目標目盲'],
     [/^\+?(\d+(?:\.\d+)?)\s+to\s+Minimum\s+Damage$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 最小傷害` : null
     ],
@@ -544,16 +620,28 @@
     [/^(\d+(?:\.\d+)?)\s*%\s*Chance\s+of\s+Open\s+Wounds$/i, (m) =>
       hasNum(m[1]) ? `${m[1]}% 開放傷口機率` : null
     ],
+    [/^(\d+(?:\.\d+)?)\s*%\s*開放傷口機率$/i, (m) =>
+      hasNum(m[1]) ? `${m[1]}% 開放傷口機率` : null
+    ],
     [/^\+?(\d+(?:\.\d+)?)\s+Heal\s+Stamina\s+Plus\s*\(Based\s+on\s+Character\s+Level\)$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 精力恢復 (依角色等級而定)` : null
     ],
     [/^(\d+(?:\.\d+)?)\s*%\s*Extra\s+Gold\s+from\s+Monsters$/i, (m) =>
       hasNum(m[1]) ? `怪物金幣掉落量提高 ${m[1]}%` : null
     ],
+    [/^怪物金幣掉落量提高\s*(\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `怪物金幣掉落量提高 ${m[1]}%` : null
+    ],
+    [/^尋獲魔法物品機率提高\s*(\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `尋獲魔法物品機率提高 ${m[1]}%` : null
+    ],
     [/^Fire\s+Absorb\s*(\d+(?:\.\d+)?)\s*%?$/i, (m) =>
       hasNum(m[1]) ? `火焰吸收 ${m[1]}%` : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s+Defense\s+vs\.\s+Missile$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 對遠程防禦` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+對遠程防禦$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 對遠程防禦` : null
     ],
     [
@@ -570,11 +658,30 @@
           ? `當你死亡時有 ${m[1]}% 機率施展等級 ${m[2]} 連鎖閃電`
           : null
     ],
+    [
+      /^Lightning\s+when\s+you\s+Die\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*連鎖$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `當你死亡時有 ${m[1]}% 機率施展等級 ${m[2]} 連鎖閃電`
+          : null
+    ],
     [/^\+?(\d+(?:\.\d+)?)\s*%\s*Enhanced Defense$/i, (m) =>
       hasNum(m[1]) ? `增強防禦 ${fmtSign(m[1])}%` : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s+Defense$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 防禦` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+防禦$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 防禦` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+體能$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 體能` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+攻擊準確率$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 攻擊準確率` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s*%\s*對不死怪物的傷害$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])}% 對不死怪物的傷害` : null
     ],
     [/^Armor when struck\s*(.*)$/i, (m) => {
       const rest = String(m[1] || '').trim();
@@ -593,7 +700,13 @@
     [/^(\d+(?:\.\d+)?)\s*%\s*Chance of Crushing Blow$/i, (m) =>
       hasNum(m[1]) ? `${m[1]}% 粉碎打擊機率` : null
     ],
+    [/^(\d+(?:\.\d+)?)\s*%\s*粉碎打擊機率$/i, (m) =>
+      hasNum(m[1]) ? `${m[1]}% 粉碎打擊機率` : null
+    ],
     [/^Hit Causes Monster to Flee\s*(\d+(?:\.\d+)?)\s*%?$/i, (m) =>
+      hasNum(m[1]) ? `擊中使怪物逃跑 ${m[1]}%` : null
+    ],
+    [/^擊中使怪物逃跑\s*(\d+(?:\.\d+)?)\s*%$/i, (m) =>
       hasNum(m[1]) ? `擊中使怪物逃跑 ${m[1]}%` : null
     ],
     [
@@ -610,6 +723,9 @@
       return `${fmtSign(m[1])}% ${zhEl}技能傷害`;
     }],
     [/^(\d+(?:\.\d+)?)\s*%\s*Deadly\s+Strike\s*\(Based\s+on\s+Character\s+Level\)$/i, (m) =>
+      hasNum(m[1]) ? `${m[1]}% 致命打擊 (依角色等級而定)` : null
+    ],
+    [/^(\d+(?:\.\d+)?)\s*%\s*致命打擊\s*\(依角色等級而定\)$/i, (m) =>
       hasNum(m[1]) ? `${m[1]}% 致命打擊 (依角色等級而定)` : null
     ],
     [/^(?:等級\s*)?(\d+)\s+Blood Golem\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
@@ -683,6 +799,9 @@
     [/^Adds\s+(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s+lightning damage$/i, (m) =>
       hasNum(m[1]) ? `附加 ${m[1].replace(/\s+/g, '')} 電擊傷害` : null
     ],
+    [/^附加\s*(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s*電擊傷害$/i, (m) =>
+      hasNum(m[1]) ? `附加 ${m[1].replace(/\s+/g, '')} 電擊傷害` : null
+    ],
     [/^Adds\s+(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s+cold damage$/i, (m) =>
       hasNum(m[1]) ? `附加 ${m[1].replace(/\s+/g, '')} 冰寒傷害` : null
     ],
@@ -703,6 +822,12 @@
     ],
     [/^Replenish Life\s*([+-]?\d+(?:\.\d+)?)$/i, (m) =>
       hasNum(m[1]) ? `生命恢復 ${fmtSign(m[1])}` : null
+    ],
+    [/^生命恢復\s*([+-]?\d+(?:\.\d+)?)$/i, (m) =>
+      hasNum(m[1]) ? `生命恢復 ${fmtSign(m[1])}` : null
+    ],
+    [/^冰寒抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `冰寒抗性 ${fmtSign(m[1])}%` : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s*%\s*to\s+Maximum\s+(Fire|Lightning|Cold|Poison)\s+Resist$/i, (m) => {
       if (!hasNum(m[1])) return null;
@@ -745,6 +870,11 @@
     ['warcries', '戰吼'],
     ['leap', '跳躍'],
     ['revive', '重生'],
+    ['berserk', '狂暴之擊'],
+    ['zeal', '熱忱打擊'],
+    ['heart of wolverine', '狼獾之心'],
+    ['attract', '致命吸引'],
+    ['cyclone armor', '氣旋護甲'],
     ['freezes target', '凍結目標'],
     ['immolation arrow', '熾炎箭'],
     ['poison length reduced', '中毒時效縮短'],
@@ -886,7 +1016,7 @@
   window.__D2IE_TEMPER_OBSERVER = observer;
 
   window.__D2IE_TEMPER_DICT_V0 = {
-    version: 'v0.16',
+    version: 'v0.17',
     rules: V0_RULES,
     phrases: V0_PHRASES,
     skills: V0_SKILLS,
