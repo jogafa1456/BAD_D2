@@ -73,7 +73,9 @@
     ['attract', '致命吸引'],
     ['cyclone armor', '氣旋護甲'],
     ['iron golem', '鋼鐵魔像'],
-    ['tornado', '龍捲風']
+    ['tornado', '龍捲風'],
+    ['slow missiles', '緩箭術'],
+    ['oak sage', '橡木智者']
   ];
 
   const V0_RULES = [
@@ -130,6 +132,12 @@
     ],
     [/^(?:等級\s*)?(\d+)\s+Iron\s+Golem\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
       hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 鋼鐵魔像 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Slow\s+Missiles\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 緩箭術 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Oak\s+Sage\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 橡木智者 (${m[2]} 次)` : null
     ],
     [/^(?:等級\s*)?(\d+)\s+狼獾之心\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
       hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 狼獾之心 (${m[2]} 次)` : null
@@ -210,6 +218,20 @@
           : null
     ],
     [
+      /^on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*女武神$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 女武神`
+          : null
+    ],
+    [
+      /^Missiles\s+when\s+struck\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*Slow$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `被擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 緩箭術`
+          : null
+    ],
+    [
       /^of\s+Speed\s+on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*爆發$/i,
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
@@ -250,6 +272,9 @@
     [/^\+?(\d+(?:\.\d+)?)\s+to\s+Amazon\s+Skill\s+Levels$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 亞馬遜技能等級` : null
     ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+亞馬遜技能等級$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 亞馬遜技能等級` : null
+    ],
     [/^(?:等級\s*)?(\d+)\s+Plague\s+Javelin\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
       hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 瘟疫標槍 (${m[2]} 次)` : null
     ],
@@ -264,6 +289,13 @@
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
           ? `當你升級時有 ${m[1]}% 機率施展等級 ${m[2]} 暴風雪`
+          : null
+    ],
+    [
+      /^when\s+you\s+Level-Up\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*熾烈之徑$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `當你升級時有 ${m[1]}% 機率施展等級 ${m[2]} 熾烈之徑`
           : null
     ],
     [
@@ -315,6 +347,9 @@
     ],
     [/^\+?(\d+(?:\.\d+)?)\s+Magic\s+Absorb$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 魔法吸收` : null
+    ],
+    [/^\+?(\d+(?:\.\d+)?)\s+火焰吸收$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 火焰吸收` : null
     ],
     [/^(?:等級\s*)?(\d+)\s+Vigor\s+Aura\s+When\s+Equipped$/i, (m) =>
       hasNum(m[1]) ? `裝備時賦予等級 ${m[1]} 活力靈氣` : null
@@ -404,6 +439,9 @@
     [/^\+?(\d+(?:\.\d+)?)\s+to\s+Critical\s+Strike$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 致命一擊` : null
     ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+致命一擊$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 致命一擊` : null
+    ],
     [/^(?:等級\s*)?(\d+)\s+Meditation\s+Aura\s+When\s+Equipped$/i, (m) =>
       hasNum(m[1]) ? `裝備時賦予等級 ${m[1]} 冥想靈氣` : null
     ],
@@ -443,6 +481,9 @@
           : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s+to\s+Maximum\s+Damage$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 最大傷害` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+最大傷害$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 最大傷害` : null
     ],
     [/^Adds\s+(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s+damage$/i, (m) =>
@@ -635,6 +676,13 @@
           ? `尋獲魔法物品機率提高 ${m[1]}% (依角色等級而定)`
           : null
     ],
+    [
+      /^尋獲魔法物品機率提高\s*(\d+(?:\.\d+)?)\s*%\s*\(依角色等級而定\)$/i,
+      (m) =>
+        hasNum(m[1])
+          ? `尋獲魔法物品機率提高 ${m[1]}% (依角色等級而定)`
+          : null
+    ],
     [/^Attacker\s+Takes\s+Damage\s+of\s*(\d+(?:\.\d+)?)$/i, (m) =>
       hasNum(m[1]) ? `攻擊者反傷 ${m[1]}` : null
     ],
@@ -703,6 +751,9 @@
     [/^\+?(\d+(?:\.\d+)?)\s*%\s*Enhanced Defense$/i, (m) =>
       hasNum(m[1]) ? `增強防禦 ${fmtSign(m[1])}%` : null
     ],
+    [/^增強防禦\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `增強防禦 ${fmtSign(m[1])}%` : null
+    ],
     [/^\+?(\d+(?:\.\d+)?)\s+Defense$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 防禦` : null
     ],
@@ -726,6 +777,9 @@
     ],
     [/^([+-]?\d+(?:\.\d+)?)\s*%\s*攻擊速度$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])}% 攻擊速度` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s*%\s*格擋速度$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])}% 格擋速度` : null
     ],
     [/^([+-]?\d+(?:\.\d+)?)\s*%\s*對不死怪物的傷害$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])}% 對不死怪物的傷害` : null
@@ -867,11 +921,20 @@
     [/^(\d+(?:\.\d+)?)\s*%\s*Damage Taken Goes To Mana$/i, (m) =>
       hasNum(m[1]) ? `${m[1]}% 受到的傷害轉為法力` : null
     ],
+    [/^(\d+(?:\.\d+)?)\s*%\s*受到的傷害轉為法力$/i, (m) =>
+      hasNum(m[1]) ? `${m[1]}% 受到的傷害轉為法力` : null
+    ],
     [/^\+?(\d+(?:\.\d+)?)\s+to\s+Life\s*\(Based on Character Level\)$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 生命 (依角色等級而定)` : null
     ],
     [/^Damage Reduced by\s*(\d+(?:\.\d+)?)$/i, (m) =>
       hasNum(m[1]) ? `傷害降低 ${m[1]}` : null
+    ],
+    [/^傷害降低\s*(\d+(?:\.\d+)?)$/i, (m) =>
+      hasNum(m[1]) ? `傷害降低 ${m[1]}` : null
+    ],
+    [/^法力上限\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `法力上限 ${fmtSign(m[1])}%` : null
     ],
     [/^Replenish Life\s*([+-]?\d+(?:\.\d+)?)$/i, (m) =>
       hasNum(m[1]) ? `生命恢復 ${fmtSign(m[1])}` : null
@@ -880,16 +943,16 @@
       hasNum(m[1]) ? `生命恢復 ${fmtSign(m[1])}` : null
     ],
     [/^冰寒抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
-      hasNum(m[1]) ? `冰寒抗性 ${fmtSign(m[1])}%` : null
+      hasNum(m[1]) ? `冰寒抗性 ${m[1]}%` : null
     ],
     [/^火焰抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
-      hasNum(m[1]) ? `火焰抗性 ${fmtSign(m[1])}%` : null
+      hasNum(m[1]) ? `火焰抗性 ${m[1]}%` : null
     ],
     [/^電擊抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
-      hasNum(m[1]) ? `電擊抗性 ${fmtSign(m[1])}%` : null
+      hasNum(m[1]) ? `電擊抗性 ${m[1]}%` : null
     ],
     [/^毒素抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
-      hasNum(m[1]) ? `毒素抗性 ${fmtSign(m[1])}%` : null
+      hasNum(m[1]) ? `毒素抗性 ${m[1]}%` : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s*%\s*to\s+Maximum\s+(Fire|Lightning|Cold|Poison)\s+Resist$/i, (m) => {
       if (!hasNum(m[1])) return null;
@@ -939,6 +1002,8 @@
     ['cyclone armor', '氣旋護甲'],
     ['iron golem', '鋼鐵魔像'],
     ['tornado', '龍捲風'],
+    ['slow missiles', '緩箭術'],
+    ['oak sage', '橡木智者'],
     ['freezes target', '凍結目標'],
     ['immolation arrow', '熾炎箭'],
     ['poison length reduced', '中毒時效縮短'],
@@ -1081,7 +1146,7 @@
   window.__D2IE_TEMPER_OBSERVER = observer;
 
   window.__D2IE_TEMPER_DICT_V0 = {
-    version: 'v0.18',
+    version: 'v0.19',
     rules: V0_RULES,
     phrases: V0_PHRASES,
     skills: V0_SKILLS,
