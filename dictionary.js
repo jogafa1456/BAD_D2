@@ -71,7 +71,9 @@
     ['zeal', '熱忱打擊'],
     ['heart of wolverine', '狼獾之心'],
     ['attract', '致命吸引'],
-    ['cyclone armor', '氣旋護甲']
+    ['cyclone armor', '氣旋護甲'],
+    ['iron golem', '鋼鐵魔像'],
+    ['tornado', '龍捲風']
   ];
 
   const V0_RULES = [
@@ -125,6 +127,15 @@
     ],
     [/^(?:等級\s*)?(\d+)\s+Cyclone\s+Armor\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
       hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 氣旋護甲 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+Iron\s+Golem\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 鋼鐵魔像 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+狼獾之心\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 狼獾之心 (${m[2]} 次)` : null
+    ],
+    [/^(?:等級\s*)?(\d+)\s+旋風術\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
+      hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 旋風術 (${m[2]} 次)` : null
     ],
     [/^([+-]?\d+(?:\.\d+)?)\s+to\s+Monster\s+Defense\s+Per\s+Hit$/i, (m) =>
       hasNum(m[1]) ? `${m[1]} 擊中使怪物防禦` : null
@@ -192,6 +203,13 @@
           : null
     ],
     [
+      /^on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*龍捲風$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 龍捲風`
+          : null
+    ],
+    [
       /^of\s+Speed\s+on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*爆發$/i,
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
@@ -211,6 +229,13 @@
       (m) =>
         hasNum(m[1]) && hasNum(m[2])
           ? `當你殺敵時有 ${m[1]}% 機率施展等級 ${m[2]} 連鎖閃電`
+          : null
+    ],
+    [
+      /^when\s+you\s+Kill\s+an\s+Enemy\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*附魔$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `當你殺敵時有 ${m[1]}% 機率施展等級 ${m[2]} 附魔`
           : null
     ],
     [/^(?:等級\s*)?(\d+)\s+Resist\s+Fire\s+Aura\s+When\s+Equipped$/i, (m) =>
@@ -287,6 +312,9 @@
     ],
     [/^Cold\s+Absorb\s*(\d+(?:\.\d+)?)\s*%?$/i, (m) =>
       hasNum(m[1]) ? `冰寒吸收 ${m[1]}%` : null
+    ],
+    [/^\+?(\d+(?:\.\d+)?)\s+Magic\s+Absorb$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 魔法吸收` : null
     ],
     [/^(?:等級\s*)?(\d+)\s+Vigor\s+Aura\s+When\s+Equipped$/i, (m) =>
       hasNum(m[1]) ? `裝備時賦予等級 ${m[1]} 活力靈氣` : null
@@ -365,6 +393,13 @@
     ],
     [/^(?:等級\s*)?(\d+)\s+Volcano\s*\((\d+\/\d+)\s*(?:Charges|次)\)$/i, (m) =>
       hasNum(m[1]) && hasNum(m[2]) ? `等級 ${m[1]} 火山噴發 (${m[2]} 次)` : null
+    ],
+    [
+      /^on\s+striking\s+.*?(\d+(?:\.\d+)?)\s*%\s*機率施展等級\s*(\d+)\s*火山噴發$/i,
+      (m) =>
+        hasNum(m[1]) && hasNum(m[2])
+          ? `擊中時有 ${m[1]}% 機率施展等級 ${m[2]} 火山噴發`
+          : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s+to\s+Critical\s+Strike$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 致命一擊` : null
@@ -677,11 +712,26 @@
     [/^([+-]?\d+(?:\.\d+)?)\s+體能$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 體能` : null
     ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+敏捷$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 敏捷` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+力量$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 力量` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s+精力$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])} 精力` : null
+    ],
     [/^([+-]?\d+(?:\.\d+)?)\s+攻擊準確率$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 攻擊準確率` : null
     ],
+    [/^([+-]?\d+(?:\.\d+)?)\s*%\s*攻擊速度$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])}% 攻擊速度` : null
+    ],
     [/^([+-]?\d+(?:\.\d+)?)\s*%\s*對不死怪物的傷害$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])}% 對不死怪物的傷害` : null
+    ],
+    [/^([+-]?\d+(?:\.\d+)?)\s*%\s*對惡魔的傷害$/i, (m) =>
+      hasNum(m[1]) ? `${fmtSign(m[1])}% 對惡魔的傷害` : null
     ],
     [/^Armor when struck\s*(.*)$/i, (m) => {
       const rest = String(m[1] || '').trim();
@@ -805,6 +855,9 @@
     [/^Adds\s+(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s+cold damage$/i, (m) =>
       hasNum(m[1]) ? `附加 ${m[1].replace(/\s+/g, '')} 冰寒傷害` : null
     ],
+    [/^附加\s*(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s*冰寒傷害$/i, (m) =>
+      hasNum(m[1]) ? `附加 ${m[1].replace(/\s+/g, '')} 冰寒傷害` : null
+    ],
     [/^([+-]?\d+(?:\.\d+)?)\s+magic\s+damage$/i, (m) =>
       hasNum(m[1]) ? `${fmtSign(m[1])} 魔法傷害` : null
     ],
@@ -828,6 +881,15 @@
     ],
     [/^冰寒抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
       hasNum(m[1]) ? `冰寒抗性 ${fmtSign(m[1])}%` : null
+    ],
+    [/^火焰抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `火焰抗性 ${fmtSign(m[1])}%` : null
+    ],
+    [/^電擊抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `電擊抗性 ${fmtSign(m[1])}%` : null
+    ],
+    [/^毒素抗性\s*([+-]?\d+(?:\.\d+)?)\s*%$/i, (m) =>
+      hasNum(m[1]) ? `毒素抗性 ${fmtSign(m[1])}%` : null
     ],
     [/^\+?(\d+(?:\.\d+)?)\s*%\s*to\s+Maximum\s+(Fire|Lightning|Cold|Poison)\s+Resist$/i, (m) => {
       if (!hasNum(m[1])) return null;
@@ -875,6 +937,8 @@
     ['heart of wolverine', '狼獾之心'],
     ['attract', '致命吸引'],
     ['cyclone armor', '氣旋護甲'],
+    ['iron golem', '鋼鐵魔像'],
+    ['tornado', '龍捲風'],
     ['freezes target', '凍結目標'],
     ['immolation arrow', '熾炎箭'],
     ['poison length reduced', '中毒時效縮短'],
@@ -893,6 +957,7 @@
     ['fire absorb', '火焰吸收'],
     ['lightning absorb', '電擊吸收'],
     ['cold absorb', '冰寒吸收'],
+    ['magic absorb', '魔法吸收'],
     ['fire resist', '火焰抗性'],
     ['lightning resist', '電擊抗性'],
     ['cold resist', '冰寒抗性'],
@@ -1016,7 +1081,7 @@
   window.__D2IE_TEMPER_OBSERVER = observer;
 
   window.__D2IE_TEMPER_DICT_V0 = {
-    version: 'v0.17',
+    version: 'v0.18',
     rules: V0_RULES,
     phrases: V0_PHRASES,
     skills: V0_SKILLS,
