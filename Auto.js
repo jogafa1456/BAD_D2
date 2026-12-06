@@ -653,7 +653,7 @@
 
     const allRules = () => [...Object.entries(B.pre), ...Object.entries(B.suf)];
     const gearRe = /^(weapon|shield|quiver|head|helm|circ|circlet|body|armor|gloves|belt|boots|amulet|ring|charm|jewel)$/i;
-    const miscRe = /^(essence|key|mat|material|quest|scroll|book|tome|token|shard|dust|chest|consumable|currency|misc)$/i;
+    const miscRe = /^(essence|key|organ|mat|material|quest|scroll|book|tome|token|shard|dust|chest|consumable|currency|misc)$/i;
     const runeRe = /^(rune|runes)$/i;
     const gemRe = /^(gem|gems)$/i;
     const normTp = t => (t === 'helm' || t === 'circ' || t === 'circlet') ? 'head' : t === 'armor' ? 'body' : t;
@@ -666,8 +666,13 @@
       const rr = String(d.r || d.rarity || '').toLowerCase();
       const nm = String(d.n || d.name || o.name || o.label || d.label || '');
       const bs = String(d.b || d.base || d.id || o.id || '');
-      const isEss = !gearRe.test(tp) && /essence|精華/i.test(tp + ' ' + ok + ' ' + rr + ' ' + nm + ' ' + bs);
+      const fullTag = tp + ' ' + ok + ' ' + rr + ' ' + nm + ' ' + bs;
+      const isEss = !gearRe.test(tp) && /essence|精華/i.test(fullTag);
       const isKey = !gearRe.test(tp) && (tp === 'key' || ok === 'key' || rr === 'key' || /\bkey\b|鑰匙|之鑰/i.test(tp + ' ' + ok + ' ' + nm + ' ' + bs));
+      const isOrgan = !gearRe.test(tp) && (
+        tp === 'organ' || ok === 'organ' || rr === 'organ' ||
+        /\borgan\b|diablo['\u2019]?s\s*horn|baal['\u2019]?s\s*eye|mephisto['\u2019]?s\s*brain|暗黑破壞神之角|巴爾之眼|墨菲斯托之腦|墨菲斯托的大腦|毀滅之角|毀滅之眼|毀滅之腦|器官/i.test(fullTag)
+      );
       const isRune = !gearRe.test(tp) && rr !== 'runeword' && rr !== 'rw' && (
         runeRe.test(tp) || runeRe.test(ok) || rr === 'rune' ||
         ((miscRe.test(tp) || !tp) && /rune|符文/i.test(nm + ' ' + bs))
@@ -679,6 +684,7 @@
       if (tp === 'potion' || ok === 'potion') return { isGear: false, misc: 'potion', d };
       if (isEss) return { isGear: false, misc: 'essence', d };
       if (isKey) return { isGear: false, misc: 'key', d };
+      if (isOrgan) return { isGear: false, misc: 'organ', d };
       if (isRune) return { isGear: false, misc: 'rune', d };
       if (gemRe.test(tp) || gemRe.test(ok) || rr === 'gem') return { isGear: false, misc: 'gem', d };
       if (miscRe.test(tp) || miscRe.test(ok) || ok === 'terror') return { isGear: false, misc: 'mat', d };
@@ -1066,7 +1072,7 @@
 
       '<div class="ac-box">' +
       '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:3px;"><input type="checkbox" id="ac-loot-on" ' + (cfg.lootOn ? 'checked' : '') + '> 啟用自動吸取與過濾</label>' +
-      '<div style="font-size:12px;color:#bbb;margin-bottom:7px;padding-left:24px;">精華與鑰匙必撿保留</div>' +
+      '<div style="font-size:12px;color:#bbb;margin-bottom:7px;padding-left:24px;">精華、鑰匙與三王器官(角/眼/腦)必撿保留</div>' +
       '<div style="display:flex;flex-direction:column;gap:7px;">' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="radio" name="ac-gmode" value="all" ' + (cfg.gearMode === 'all' ? 'checked' : '') + '> 裝備全吸 (依篩選拾取)</label>' +
       '<label class="ac-chk" style="color:#a8f0cf;"><input type="radio" name="ac-gmode" value="usr" ' + (cfg.gearMode === 'usr' ? 'checked' : '') + '> 只撿暗金 / 套裝 / 符文 (依篩選拾取)</label>' +
@@ -2113,7 +2119,7 @@
           w.carry = w.__acOC;
         }
 
-        if (typeof w.loot === 'function' && w.loot.__acVer !== 6) {
+        if (typeof w.loot === 'function' && w.loot.__acVer !== 7) {
           const ol = w.__acOL || w.loot.bind(w);
           w.__acOL = ol;
           const hl = function (it) {
@@ -2121,13 +2127,13 @@
             const cCfg = W.__acCfg;
             if (!it || !cCfg?.lootOn) return nat;
             const c = W.__acClassify ? W.__acClassify(it) : { isGear: false };
-            if (c.misc === 'essence' || c.misc === 'key') return 'pick';
+            if (c.misc === 'essence' || c.misc === 'key' || c.misc === 'organ') return 'pick';
             if (!c.isGear) return nat;
             if (cCfg.gearMode === 'all' || cCfg.gearMode === 'usr') return nat;
             if (W.__acMatchesFilter && W.__acMatchesFilter(it)) return 'pick';
             return 'sell';
           };
-          hl.__acVer = 6;
+          hl.__acVer = 7;
           hl.__acLootHooked = true;
           w.loot = hl;
         }
@@ -2155,7 +2161,7 @@
             continue;
           }
           if (!cfg.lootOn) continue;
-          if (c.misc === 'essence' || c.misc === 'key') {
+          if (c.misc === 'essence' || c.misc === 'key' || c.misc === 'organ') {
             o.x = me.x;
             o.y = me.y;
             o.magnet = true;
