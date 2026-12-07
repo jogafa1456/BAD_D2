@@ -13,6 +13,7 @@
       return;
     }
     D.getElementById('d2safe-wrap')?.remove();
+    D.getElementById('d2-speed-panel')?.remove();
     ['d2-shinra-mode-btn', 'd2-shinra-anchor-btn', 'd2-shinra-tensei-btn'].forEach(id => D.getElementById(id)?.remove());
 
     const skip = new Set([
@@ -71,13 +72,14 @@
       belt: { label: '腰帶 (黃)', t: 'belt', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v6';
+    const CFG_KEY = 'ac_cfg_v7_1';
     const defCfg = {
       running: false,
       lowPower: true,
       antiPause: true,
       autoChest: true,
       balanceKeys: true,
+      stopOnFullInv: false,
       specialState: { cow: -1, torch: 1 },
       mode: 'highest',
       replayFloor: 4,
@@ -92,13 +94,20 @@
       shinraMode: 'wave',
       shinraAnchorDist: 200,
       shinraRingRadius: 135,
-      shinraWaveBatch: 15
+      shinraWaveBatch: 15,
+      overlordOn: false,
+      overlordSpeed: 2.0,
+      overlordPlayHours: 2,
+      overlordPlayMins: 0,
+      overlordRestMins: 30
     };
 
     let saved = null;
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v7') ||
+        localStorage.getItem('ac_cfg_v6') ||
         localStorage.getItem('ac_cfg_v5') ||
         localStorage.getItem('ac_cfg_v2') ||
         'null'
@@ -155,20 +164,23 @@
       if (lm === 'anchor' || lm === 'ring' || lm === 'wave') legacyShinraMode = lm;
     } catch (e) {}
 
+    // 特殊關卡僅保留 1 (✓ 優先) 與 -1 (✗ 跳過)，若舊版為 0 則正規化為 -1
     const normSpecial = sp => {
       const base = { cow: -1, torch: 1 };
       if (!sp || typeof sp !== 'object') return base;
       const cowV = Number(sp.cow);
-      if (cowV === -1 || cowV === 0 || cowV === 1) base.cow = cowV;
+      if (cowV === 1 || cowV === -1) base.cow = cowV;
+      else if (cowV === 0) base.cow = -1;
 
       if (sp.torch !== undefined) {
         const tv = Number(sp.torch);
-        if (tv === -1 || tv === 0 || tv === 1) base.torch = tv;
+        if (tv === 1 || tv === -1) base.torch = tv;
+        else if (tv === 0) base.torch = 1;
       } else if (sp.tristram !== undefined || sp.uberBoss !== undefined) {
         const legacyVals = [sp.tristram, sp.uberBoss].map(Number).filter(v => v === -1 || v === 0 || v === 1);
         if (legacyVals.includes(1)) base.torch = 1;
-        else if (legacyVals.includes(0)) base.torch = 0;
         else if (legacyVals.includes(-1)) base.torch = -1;
+        else base.torch = 1;
       }
       return base;
     };
@@ -176,12 +188,19 @@
     const rawScale = Number(saved?.scale);
     const initScale = Number.isFinite(rawScale) ? Math.max(0.75, Math.min(1.35, +rawScale.toFixed(2))) : 1;
 
+    const clampSpeed = v => {
+      const n = Number(v);
+      if (!Number.isFinite(n)) return 1.0;
+      return Math.min(3.0, Math.max(1.0, Math.round(n * 100) / 100));
+    };
+
     const cfg = {
       ...defCfg,
       ...(saved && typeof saved === 'object' ? saved : {}),
       running: false,
       autoChest: saved?.autoChest !== false,
       balanceKeys: saved?.balanceKeys !== false,
+      stopOnFullInv: Boolean(saved?.stopOnFullInv),
       specialState: normSpecial(saved?.specialState),
       scale: initScale,
       fabPos: { left: rawFabPos.left, top: rawFabPos.top },
@@ -192,8 +211,16 @@
       shinraMode: ['anchor', 'ring', 'wave'].includes(saved?.shinraMode) ? saved.shinraMode : legacyShinraMode,
       shinraAnchorDist: Math.max(0, Math.round((Number(saved?.shinraAnchorDist ?? 200) || 0) / 50) * 50),
       shinraRingRadius: Math.max(50, Math.round((Number(saved?.shinraRingRadius ?? 135) || 135))),
-      shinraWaveBatch: Math.max(5, Math.round((Number(saved?.shinraWaveBatch ?? 15) || 15) / 5) * 5)
+      shinraWaveBatch: Math.max(5, Math.round((Number(saved?.shinraWaveBatch ?? 15) || 15) / 5) * 5),
+      overlordOn: Boolean(saved?.overlordOn),
+      overlordSpeed: clampSpeed(saved?.overlordSpeed ?? 2.0),
+      overlordPlayHours: Math.max(0, Math.min(999, parseInt(saved?.overlordPlayHours ?? 2, 10) || 0)),
+      overlordPlayMins: Math.max(0, Math.min(59, parseInt(saved?.overlordPlayMins ?? 0, 10) || 0)),
+      overlordRestMins: Math.max(1, Math.min(1440, parseInt(saved?.overlordRestMins ?? 30, 10) || 30))
     };
+    if (cfg.overlordPlayHours === 0 && cfg.overlordPlayMins === 0) {
+      cfg.overlordPlayMins = 1;
+    }
     W.__acCfg = cfg;
 
     if (!W.__acBuilder) {
@@ -220,6 +247,7 @@
           antiPause: cfg.antiPause,
           autoChest: cfg.autoChest,
           balanceKeys: cfg.balanceKeys,
+          stopOnFullInv: cfg.stopOnFullInv,
           specialState: cfg.specialState,
           mode: cfg.mode,
           replayFloor: cfg.replayFloor,
@@ -235,12 +263,130 @@
           shinraMode: cfg.shinraMode,
           shinraAnchorDist: cfg.shinraAnchorDist,
           shinraRingRadius: cfg.shinraRingRadius,
-          shinraWaveBatch: cfg.shinraWaveBatch
+          shinraWaveBatch: cfg.shinraWaveBatch,
+          overlordOn: cfg.overlordOn,
+          overlordSpeed: cfg.overlordSpeed,
+          overlordPlayHours: cfg.overlordPlayHours,
+          overlordPlayMins: cfg.overlordPlayMins,
+          overlordRestMins: cfg.overlordRestMins
         }));
         localStorage.setItem('d2ed:神羅天征Auto', cfg.shinraAuto ? '1' : '0');
         localStorage.setItem('d2ed:神羅天征Mode', cfg.shinraMode);
       } catch (e) {}
     };
+
+    // ==================== 內建變速控制引擎 (支援獨立手動調整 + 大主宰聯動 + 429 保護) ====================
+    const speedState = {
+      current: 1.0,
+      savedBefore429: null,
+      isProtected: false,
+      protectTimer: null,
+      lastRealTs: null,
+      lastVirtTs: null
+    };
+
+    const realSetTimeout = W.setTimeout.bind(W);
+
+    const broadcastSpeed = () => {
+      W.__D2_CURRENT_SPEED__ = speedState.current;
+      try {
+        W.dispatchEvent(new CustomEvent('d2:speed-change', {
+          detail: { speed: speedState.current, isProtected: speedState.isProtected }
+        }));
+      } catch (e) {}
+      W.__acRenderSpeedUI?.();
+    };
+
+    const setGameSpeed = (newSpeed, fromProtection = false) => {
+      const clamped = clampSpeed(newSpeed);
+      speedState.current = clamped;
+
+      if (speedState.current === 1.0 && speedState.lastRealTs !== null) {
+        speedState.lastVirtTs = speedState.lastRealTs;
+      }
+
+      if (!fromProtection) {
+        speedState.isProtected = false;
+        speedState.savedBefore429 = null;
+        if (speedState.protectTimer) {
+          clearTimeout(speedState.protectTimer);
+          speedState.protectTimer = null;
+        }
+      }
+      broadcastSpeed();
+    };
+
+    const trigger429Protection = () => {
+      if (!speedState.isProtected) {
+        speedState.savedBefore429 = speedState.current > 1.0 ? speedState.current : (cfg.overlordOn ? cfg.overlordSpeed : 1.5);
+      }
+      speedState.isProtected = true;
+      setGameSpeed(1.0, true);
+
+      if (speedState.protectTimer) clearTimeout(speedState.protectTimer);
+      speedState.protectTimer = realSetTimeout(() => {
+        speedState.isProtected = false;
+        const restoreTarget = speedState.savedBefore429 || (cfg.overlordOn ? cfg.overlordSpeed : 1.5);
+        speedState.savedBefore429 = null;
+        setGameSpeed(restoreTarget, false);
+      }, 15000);
+    };
+
+    if (!W.__acSpeedHooked) {
+      W.__acSpeedHooked = true;
+      const realRAF = W.requestAnimationFrame.bind(W);
+      const realFetch = W.fetch.bind(W);
+
+      W.requestAnimationFrame = callback => {
+        return realRAF(realTimestamp => {
+          const st = W.__acSpeedState;
+          if (!st) return callback(realTimestamp);
+          if (st.lastRealTs === null) {
+            st.lastRealTs = realTimestamp;
+            st.lastVirtTs = realTimestamp;
+          } else {
+            const delta = realTimestamp - st.lastRealTs;
+            st.lastVirtTs += delta * st.current;
+            st.lastRealTs = realTimestamp;
+          }
+          callback(st.lastVirtTs);
+        });
+      };
+
+      W.fetch = async (...args) => {
+        const response = await realFetch(...args);
+        const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
+        if (url.includes('/api/save') && response.status === 429) {
+          W.__acTrigger429?.();
+        }
+        return response;
+      };
+
+      const origXHROpen = XMLHttpRequest.prototype.open;
+      const origXHRSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+        this._reqUrl = url || '';
+        return origXHROpen.apply(this, [method, url, ...rest]);
+      };
+      XMLHttpRequest.prototype.send = function (...args) {
+        this.addEventListener('load', function () {
+          if (this._reqUrl && this._reqUrl.includes('/api/save') && this.status === 429) {
+            W.__acTrigger429?.();
+          }
+        });
+        return origXHRSend.apply(this, args);
+      };
+    }
+
+    W.__acSpeedState = speedState;
+    W.__acTrigger429 = trigger429Protection;
+    W.__D2_SPEED_CTRL__ = {
+      version: 'V7.1-INTEGRATED',
+      setSpeed: setGameSpeed,
+      getSpeed: () => speedState.current,
+      getState: () => speedState
+    };
+    W.__D2_CURRENT_SPEED__ = speedState.current;
 
     if (!W.__acVisHooked) {
       W.__acVisHooked = true;
@@ -321,7 +467,7 @@
       'lifeSteal:生命偷取,lifeLeech:生命偷取,manaSteal:法力偷取,manaLeech:法力偷取,enhancedDamage:增強傷害,' +
       'damage:基礎傷害,attackDamage:攻擊傷害,minDamage:最小傷害,maxDamage:最大傷害,' +
       'coldMinDamage:最小冰傷,coldMaxDamage:最大冰傷,fireMinDamage:最小火傷,fireMaxDamage:最大火傷,' +
-      'lightningMinDamage:最小電傷,lightningMaxDamage:最大電傷,poisonMinDamage:最小毒傷,poisonMaxDamage:最大毒傷,' +
+      'lightningMinDamage:最小電傷,lightningMaxDamage:最大電傷,poisonMinDamage:最小毒傷,poisonMaxDamage:最小毒傷,' +
       'fireMastery:火焰支配,coldMastery:冰冷支配,lightningMastery:閃電支配,poisonMastery:毒素支配,' +
       'firePierce:降敵火抗,coldPierce:降敵冰抗,lightningPierce:降敵電抗,poisonPierce:降敵毒抗,' +
       'allSkills:全技能,amazonSkills:亞馬遜技能,sorceressSkills:法師技能,necromancerSkills:死靈法師技能,' +
@@ -744,6 +890,51 @@
     W.__acMatchesFilter = matchesGearFilter;
     W.__acGetItemZh = getItemZhName;
 
+    // ==================== 物品欄已滿偵測 ====================
+    const fullInvState = {
+      detectedAt: 0,
+      reason: ''
+    };
+
+    const checkInventoryFull = cur => {
+      if (!cur) return '';
+      if (fullInvState.detectedAt > 0 && Date.now() - fullInvState.detectedAt < 2500) {
+        return fullInvState.reason || '物品欄已滿';
+      }
+
+      try {
+        const clsId = cur.kit?.id || cur.world?.player?.cls || B.cls;
+        const inv = cur.save?.inventoryByClass?.[clsId];
+        if (Array.isArray(inv) && inv.length >= 40) {
+          return '背包格子已滿 (' + inv.length + '/40)';
+        }
+        if (inv && typeof inv === 'object' && !Array.isArray(inv)) {
+          const used = Array.isArray(inv.items) ? inv.items.length : Object.keys(inv.slots || inv).length;
+          if (typeof inv.max === 'number' && inv.max > 0 && used >= inv.max) {
+            return '背包格子已滿 (' + used + '/' + inv.max + ')';
+          }
+          if (used >= 40) return '背包格子已滿 (' + used + ')';
+        }
+      } catch (e) {}
+
+      try {
+        const nodes = D.querySelectorAll('button,div,span,p,li');
+        for (let i = 0; i < nodes.length; i++) {
+          const el = nodes[i];
+          if (!el || el.closest('#ac-wrap')) continue;
+          const st = W.getComputedStyle?.(el);
+          if (st && (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0)) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length > 80) continue;
+          if (/inventory\s*(is\s*)?full|no\s*room\s*in\s*(the\s*)?(inventory|charms)|物品欄已滿|背包已滿|空間不足|没有足够空间|沒有足夠空間/i.test(txt)) {
+            return txt;
+          }
+        }
+      } catch (e) {}
+
+      return '';
+    };
+
     // ==================== 神羅天征核心引擎 ====================
     const SHINRA_ANGLE = 0;
     const RING_MIN_STEP = 14;
@@ -789,23 +980,7 @@
     };
 
     const getSpeedInfo = () => {
-      const ctrl = W.__D2_SPEED_CTRL__;
-      if (ctrl && typeof ctrl.getSpeed === 'function') {
-        const spd = Number(ctrl.getSpeed());
-        if (Number.isFinite(spd) && spd > 0) return { linked: true, speed: spd };
-      }
-      const globalSpd = Number(W.__D2_CURRENT_SPEED__);
-      if (Number.isFinite(globalSpd) && globalSpd > 0) {
-        return { linked: true, speed: globalSpd };
-      }
-      const domVal = D.getElementById('d2-spd-val')?.textContent;
-      if (domVal) {
-        const parsed = parseFloat(domVal.replace(/[^\d.]/g, ''));
-        if (Number.isFinite(parsed) && parsed > 0) {
-          return { linked: true, speed: parsed };
-        }
-      }
-      return { linked: false, speed: 1.0 };
+      return { linked: true, speed: speedState.current };
     };
 
     const getPullIntervalMs = () => {
@@ -974,12 +1149,41 @@
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V6-INTEGRATED',
+      version: 'V7.1-INTEGRATED',
       setAnchor: setShinraAnchor,
       pullEnemies,
       resetWaveState,
       getPullIntervalMs,
       state: shinraState
+    };
+
+    // ==================== 大主宰狀態機 ====================
+    const overlordState = {
+      phase: 'idle',        // 'idle' | 'playing' | 'pending_exit' | 'resting'
+      gamePlayMs: 0,        // 累計遊戲內遊玩毫秒數 (現實經過毫秒 * 當前倍率)
+      lastTickAt: null,     // 上次輪詢時間戳
+      restStartAt: null,    // 主畫面休息開始時間戳
+      lastActionAt: 0       // 防止重複觸發退場/進場的冷卻時間戳
+    };
+
+    const getPlayTargetMs = () => {
+      const h = Math.max(0, Number(cfg.overlordPlayHours) || 0);
+      const m = Math.max(0, Number(cfg.overlordPlayMins) || 0);
+      return Math.max(60000, (h * 60 + m) * 60 * 1000);
+    };
+
+    const getRestTargetMs = () => {
+      const m = Math.max(1, Number(cfg.overlordRestMins) || 30);
+      return m * 60 * 1000;
+    };
+
+    const fmtDuration = ms => {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const pad = n => String(n).padStart(2, '0');
+      return h > 0 ? `${h}時${pad(m)}分${pad(s)}秒` : `${m}分${pad(s)}秒`;
     };
 
     // ==================== 建立 UI 面板 ====================
@@ -999,10 +1203,10 @@
       '.ac-chk{display:flex;align-items:center;gap:7px;line-height:1.35;}' +
       '.ac-inl{display:inline-flex;align-items:center;gap:6px;line-height:1.35;}' +
       '#ac-fab{display:none;width:auto;min-width:78px;height:40px;padding:0 14px;border-radius:20px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:14px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 10px rgba(0,0,0,0.65);}' +
-      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:10px 12px;width:clamp(310px,90vw,560px);max-width:calc(100vw - 12px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
+      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:10px 12px;width:clamp(320px,92vw,580px);max-width:calc(100vw - 12px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
       '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-weight:bold;font-size:15px;color:#e5b869;cursor:move;touch-action:none;padding-bottom:7px;border-bottom:1px solid #3a3020;}' +
       '.ac-tb{cursor:pointer;color:#ddd;padding:4px 10px;min-height:26px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:13px;touch-action:manipulation;}' +
-      '.ac-tab{flex:1;padding:8px 4px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:13px;white-space:nowrap;}' +
+      '.ac-tab{flex:1;padding:8px 3px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:13px;white-space:nowrap;}' +
       '.ac-tab.on{background:#3a2e19;color:#ffd700;border-color:#8c6d3f;font-weight:bold;}' +
       '.ac-box{border:1px solid #382e1e;background:#121216;border-radius:6px;padding:8px 9px;margin-bottom:8px;}' +
       '.ac-w{width:100%;}' +
@@ -1029,7 +1233,7 @@
         '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{font-size:16px;min-height:36px;}' +
         '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:19px;height:19px;}' +
         '.ac-tb{min-height:30px;padding:5px 12px;font-size:14px;}' +
-        '.ac-tab{padding:9px 4px;font-size:14px;}' +
+        '.ac-tab{padding:9px 3px;font-size:14px;}' +
         '.ac-row{padding:6px 0;}' +
         '.ac-row label{font-size:14px;}' +
       '}';
@@ -1037,12 +1241,12 @@
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V6助手';
+    fab.textContent = 'V7.1助手';
 
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V6爬塔助手</span>' +
+      '<div id="ac-drag"><span>:: V7.1爬塔助手</span>' +
       '<span style="display:flex;gap:5px;flex-shrink:0;">' +
       '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
       '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
@@ -1051,19 +1255,21 @@
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#bbb;margin-bottom:7px;font-family:monospace;flex-wrap:wrap;">' +
       '<span id="ac-debug">連線:' + (g ? '正常' : '尋找中') + ' | 狀態:' + (g ? g.state : '-') + '</span>' +
       '<span id="ac-state" style="color:#7fd8be;font-weight:bold;">待命</span></div>' +
-      '<div style="display:flex;gap:5px;margin-bottom:8px;">' +
+      '<div style="display:flex;gap:4px;margin-bottom:8px;">' +
       '<button id="ac-mtab-bot" class="ac-tab on">自動爬層</button>' +
-      '<button id="ac-mtab-loot" class="ac-tab">詞綴 / 特定裝查詢</button>' +
-      '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button></div>' +
+      '<button id="ac-mtab-loot" class="ac-tab">詞綴 / 特定裝</button>' +
+      '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button>' +
+      '<button id="ac-mtab-overlord" class="ac-tab">大主宰</button></div>' +
 
       // === 分頁 1：自動爬層 ===
       '<div id="ac-mpane-bot">' +
-      '<div style="margin-bottom:7px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;">' +
+      '<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;">' +
       '<label class="ac-inl"><input type="radio" name="ac-mode" value="highest" ' + (cfg.mode === 'highest' ? 'checked' : '') + '> 衝最高層</label>' +
       '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:54px;"> 層</label></div>' +
+      '<label class="ac-chk" style="margin-bottom:7px;color:#ffb48a;"><input type="checkbox" id="ac-stop-full" ' + (cfg.stopOnFullInv ? 'checked' : '') + '> 偵測到物品欄已滿時停止掛機</label>' +
 
       '<div class="ac-box">' +
-      '<div style="color:#ff9ee2;font-size:12px;font-weight:bold;margin-bottom:5px;">特殊關卡獨立設定 (✓=優先 / ✗=跳過 / 空白=一般)</div>' +
+      '<div style="color:#ff9ee2;font-size:12px;font-weight:bold;margin-bottom:5px;">特殊關卡獨立設定 (✓=優先 / ✗=跳過)</div>' +
       '<div id="ac-sp-box" style="display:flex;flex-direction:column;gap:5px;"></div>' +
       '</div>' +
 
@@ -1155,6 +1361,61 @@
       '<button id="sr-wave-inc" class="ac-step-btn">+5</button></span></div>' +
       '</div>' +
       '<div id="sr-feedback" style="font-size:12px;color:#9f9;min-height:18px;"></div>' +
+      '</div>' +
+
+      // === 分頁 4：大主宰 ===
+      '<div id="ac-mpane-overlord" style="display:none;">' +
+      '<div class="ac-box">' +
+      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:5px;">獨立加速助手 (未啟用大主宰亦可手動調整生效)</div>' +
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">目前生效倍率</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+      '<button id="ol-live-dec" class="ac-step-btn">-0.25</button>' +
+      '<span id="ol-live-val" style="min-width:52px;text-align:center;color:#4ade80;font-weight:bold;font-family:monospace;">1.00x</span>' +
+      '<button id="ol-live-inc" class="ac-step-btn">+0.25</button>' +
+      '<button id="ol-live-reset" class="ac-step-btn" style="color:#cbd5e1;">1.0x</button></span></div>' +
+      '<div id="ol-spd-status" style="font-size:12px;color:#94a3b8;margin-top:4px;font-family:monospace;">存檔限流監控中 (1.00x ~ 3.00x)</div>' +
+      '</div>' +
+
+      '<div class="ac-box">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;font-size:15px;"><input type="checkbox" id="ol-enable" ' + (cfg.overlordOn ? 'checked' : '') + '> 啟用大主宰自動循環</label>' +
+      '<span id="ol-spd-badge" style="font-size:12px;color:#ffd700;font-family:monospace;">目標: ' + cfg.overlordSpeed.toFixed(2) + 'x</span></div>' +
+      '<div style="font-size:12px;color:#bbb;line-height:1.45;margin-bottom:6px;">勾選後依設定倍率自動加速並累計遊戲內時間；達標回羅格營地時退至主畫面休息，時間到再進營地繼續掛機循環。</div>' +
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">大主宰啟動倍率</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+      '<button id="ol-spd-dec" class="ac-step-btn">-0.25</button>' +
+      '<span id="ol-spd-val" style="min-width:52px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">' + cfg.overlordSpeed.toFixed(2) + 'x</span>' +
+      '<button id="ol-spd-inc" class="ac-step-btn">+0.25</button>' +
+      '<button id="ol-spd-reset" class="ac-step-btn" style="color:#cbd5e1;">1.0x</button></span></div>' +
+      '</div>' +
+
+      '<div class="ac-box">' +
+      '<div style="color:#ff9ee2;font-weight:bold;margin-bottom:6px;">循環時間設定</div>' +
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">遊戲內累計遊玩時間</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<input id="ol-play-h" type="number" inputmode="numeric" min="0" max="999" value="' + cfg.overlordPlayHours + '" style="width:54px;text-align:center;color:#ffd700;">' +
+      '<span style="color:#ccc;">小時</span>' +
+      '<input id="ol-play-m" type="number" inputmode="numeric" min="0" max="59" value="' + cfg.overlordPlayMins + '" style="width:54px;text-align:center;color:#ffd700;">' +
+      '<span style="color:#ccc;">分鐘</span>' +
+      '</span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">主畫面休息等待時間</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<input id="ol-rest-m" type="number" inputmode="numeric" min="1" max="1440" value="' + cfg.overlordRestMins + '" style="width:66px;text-align:center;color:#7fd8be;">' +
+      '<span style="color:#ccc;">分鐘</span>' +
+      '</span></div>' +
+      '</div>' +
+
+      '<div class="ac-box" style="background:#151820;border-color:#3a4a63;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">' +
+      '<span style="color:#9fd3ff;font-weight:bold;">大主宰即時進度</span>' +
+      '<button id="ol-reset-timer" style="padding:3px 9px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12px;">重置計時</button></div>' +
+      '<div id="ol-progress-txt" style="font-size:13px;color:#f2e9d8;font-family:monospace;line-height:1.55;">狀態：尚未啟用大主宰</div>' +
+      '</div>' +
       '</div>';
 
     wrap.appendChild(fab);
@@ -1169,12 +1430,13 @@
     const btnEl = D.getElementById('ac-btn');
     const spBoxEl = D.getElementById('ac-sp-box');
     const bkeyEl = D.getElementById('ac-bkey');
+    const stopFullEl = D.getElementById('ac-stop-full');
     const chestEl = D.getElementById('ac-chest');
     const lowEl = D.getElementById('ac-low');
     const apEl = D.getElementById('ac-ap');
     const setStatus = t => { stEl.textContent = t; stEl.title = t; };
 
-    // ==================== 特殊關卡獨立設定 UI ====================
+    // ==================== 特殊關卡獨立設定 UI (僅 ✓ 優先 / ✗ 跳過) ====================
     const specialDefs = [
       { key: 'cow', name: '乳牛關' },
       { key: 'torch', name: '火炬關卡' }
@@ -1184,21 +1446,22 @@
       if (!spBoxEl) return;
       spBoxEl.innerHTML = '';
       specialDefs.forEach(sp => {
-        const st = cfg.specialState[sp.key] ?? 0;
+        const st = cfg.specialState[sp.key] === 1 ? 1 : -1;
+        cfg.specialState[sp.key] = st;
         const row = D.createElement('div');
         row.className = 'ac-sp-row';
         const mark = D.createElement('span');
-        mark.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1px solid #777;border-radius:3px;font-weight:bold;margin-right:7px;background:#222;flex-shrink:0;color:' + (st === 1 ? '#7fd8be' : st === -1 ? '#ff6b6b' : '#aaa') + ';';
-        mark.textContent = st === 1 ? '✓' : st === -1 ? '✗' : '';
+        mark.style.cssText = 'display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border:1px solid #777;border-radius:3px;font-weight:bold;margin-right:7px;background:#222;flex-shrink:0;color:' + (st === 1 ? '#7fd8be' : '#ff6b6b') + ';';
+        mark.textContent = st === 1 ? '✓' : '✗';
         const left = D.createElement('span');
-        left.style.cssText = 'display:inline-flex;align-items:center;font-size:13px;color:' + (st === 1 ? '#7fd8be' : st === -1 ? '#ff8a8a' : '#ddd') + ';';
+        left.style.cssText = 'display:inline-flex;align-items:center;font-size:13px;color:' + (st === 1 ? '#7fd8be' : '#ff8a8a') + ';';
         left.appendChild(mark);
         left.appendChild(D.createTextNode(sp.name));
         const hint = D.createElement('span');
         hint.style.cssText = 'font-size:12px;color:#999;flex-shrink:0;';
-        hint.textContent = st === 1 ? '優先' : st === -1 ? '跳過' : '一般';
+        hint.textContent = st === 1 ? '優先' : '跳過';
         row.onclick = () => {
-          cfg.specialState[sp.key] = st === 1 ? -1 : st === -1 ? 0 : 1;
+          cfg.specialState[sp.key] = st === 1 ? -1 : 1;
           saveCfg();
           renderSpecials();
         };
@@ -1299,23 +1562,29 @@
     const mTabBot = D.getElementById('ac-mtab-bot');
     const mTabLoot = D.getElementById('ac-mtab-loot');
     const mTabShinra = D.getElementById('ac-mtab-shinra');
+    const mTabOverlord = D.getElementById('ac-mtab-overlord');
     const mPaneBot = D.getElementById('ac-mpane-bot');
     const mPaneLoot = D.getElementById('ac-mpane-loot');
     const mPaneShinra = D.getElementById('ac-mpane-shinra');
+    const mPaneOverlord = D.getElementById('ac-mpane-overlord');
 
     const switchTab = tabName => {
       mPaneBot.style.display = tabName === 'bot' ? 'block' : 'none';
       mPaneLoot.style.display = tabName === 'loot' ? 'block' : 'none';
       mPaneShinra.style.display = tabName === 'shinra' ? 'block' : 'none';
+      mPaneOverlord.style.display = tabName === 'overlord' ? 'block' : 'none';
       mTabBot.classList.toggle('on', tabName === 'bot');
       mTabLoot.classList.toggle('on', tabName === 'loot');
       mTabShinra.classList.toggle('on', tabName === 'shinra');
+      mTabOverlord.classList.toggle('on', tabName === 'overlord');
       if (tabName === 'shinra') renderShinraUI();
+      if (tabName === 'overlord') renderOverlordUI();
       centerPanel();
     };
     mTabBot.onclick = () => switchTab('bot');
     mTabLoot.onclick = () => switchTab('loot');
     mTabShinra.onclick = () => switchTab('shinra');
+    mTabOverlord.onclick = () => switchTab('overlord');
 
     const bindDrag = (el, isFab, onClick) => {
       let dragged = false, sx = 0, sy = 0, ox = 0, oy = 0, pid = null, active = false;
@@ -1374,6 +1643,190 @@
     bindDrag(D.getElementById('ac-drag'), false, null);
     bindDrag(fab, true, () => { fab.style.display = 'none'; box.style.display = 'block'; applyUiStyle(); });
     D.getElementById('ac-min').onclick = () => { box.style.display = 'none'; fab.style.display = 'flex'; applyFabPos(); };
+
+    // ==================== 大主宰與獨立變速分頁 UI 與控制 ====================
+    const olEnableEl = D.getElementById('ol-enable');
+    const olLiveVal = D.getElementById('ol-live-val');
+    const olSpdBadge = D.getElementById('ol-spd-badge');
+    const olSpdVal = D.getElementById('ol-spd-val');
+    const olSpdStatus = D.getElementById('ol-spd-status');
+    const olPlayHEl = D.getElementById('ol-play-h');
+    const olPlayMEl = D.getElementById('ol-play-m');
+    const olRestMEl = D.getElementById('ol-rest-m');
+    const olProgressTxt = D.getElementById('ol-progress-txt');
+
+    const renderSpeedUI = () => {
+      if (olLiveVal) {
+        olLiveVal.textContent = `${speedState.current.toFixed(2)}x`;
+        olLiveVal.style.color = speedState.isProtected ? '#f87171' : (speedState.current > 1.0 ? '#4ade80' : '#e2e8f0');
+      }
+      if (olSpdVal) olSpdVal.textContent = `${cfg.overlordSpeed.toFixed(2)}x`;
+      if (olSpdBadge) {
+        olSpdBadge.textContent = `目標: ${cfg.overlordSpeed.toFixed(2)}x`;
+      }
+      if (olSpdStatus) {
+        if (speedState.isProtected) {
+          olSpdStatus.style.color = '#f87171';
+          olSpdStatus.textContent = '⚠️ 偵測到存檔 429 限流，已強制降至 1.00x 保護 15 秒';
+        } else {
+          olSpdStatus.style.color = '#94a3b8';
+          olSpdStatus.textContent = cfg.overlordOn
+            ? `大主宰聯動中 | 生效倍率: ${speedState.current.toFixed(2)}x`
+            : `獨立加速模式 | 目前倍率: ${speedState.current.toFixed(2)}x`;
+        }
+      }
+    };
+    W.__acRenderSpeedUI = renderSpeedUI;
+
+    const renderOverlordUI = () => {
+      renderSpeedUI();
+      if (!olProgressTxt) return;
+      const playTarget = getPlayTargetMs();
+      const restTarget = getRestTargetMs();
+
+      if (!cfg.overlordOn) {
+        olProgressTxt.style.color = '#aaa';
+        olProgressTxt.innerHTML =
+          `狀態：尚未啟用大主宰（可獨立使用上方倍率加速）<br>` +
+          `設定目標：遊玩 ${fmtDuration(playTarget)} ／ 主畫面休息 ${cfg.overlordRestMins} 分鐘`;
+        return;
+      }
+
+      if (overlordState.phase === 'resting') {
+        const elapsedRest = overlordState.restStartAt ? (Date.now() - overlordState.restStartAt) : 0;
+        const remainRest = Math.max(0, restTarget - elapsedRest);
+        olProgressTxt.style.color = '#7fd8be';
+        olProgressTxt.innerHTML =
+          `階段：<b style="color:#ffd700;">主畫面休息倒數中</b><br>` +
+          `剩餘等待：${fmtDuration(remainRest)} ／ 共 ${cfg.overlordRestMins} 分鐘`;
+      } else if (overlordState.phase === 'pending_exit') {
+        olProgressTxt.style.color = '#ff9ee2';
+        olProgressTxt.innerHTML =
+          `階段：<b style="color:#ff9ee2;">已達標，等待回羅格營地退至主畫面</b><br>` +
+          `累計遊戲時間：${fmtDuration(overlordState.gamePlayMs)} ／ ${fmtDuration(playTarget)}`;
+      } else {
+        const remainPlay = Math.max(0, playTarget - overlordState.gamePlayMs);
+        olProgressTxt.style.color = '#f2e9d8';
+        olProgressTxt.innerHTML =
+          `階段：<b style="color:#4ade80;">累積遊戲時間中 (${speedState.current.toFixed(2)}x)</b><br>` +
+          `已累計：${fmtDuration(overlordState.gamePlayMs)} ／ 目標 ${fmtDuration(playTarget)} (剩 ${fmtDuration(remainPlay)})`;
+      }
+    };
+
+    // 獨立手動調整目前生效倍率（未啟用大主宰亦可直接使用）
+    D.getElementById('ol-live-dec').onclick = () => {
+      setGameSpeed(speedState.current - 0.25, false);
+      renderOverlordUI();
+    };
+    D.getElementById('ol-live-inc').onclick = () => {
+      setGameSpeed(speedState.current + 0.25, false);
+      renderOverlordUI();
+    };
+    D.getElementById('ol-live-reset').onclick = () => {
+      setGameSpeed(1.0, false);
+      renderOverlordUI();
+    };
+
+    const syncOverlordInputs = () => {
+      let h = Math.max(0, Math.min(999, parseInt(olPlayHEl.value, 10) || 0));
+      let m = Math.max(0, Math.min(59, parseInt(olPlayMEl.value, 10) || 0));
+      if (h === 0 && m === 0) m = 1;
+      cfg.overlordPlayHours = h;
+      cfg.overlordPlayMins = m;
+      olPlayHEl.value = String(h);
+      olPlayMEl.value = String(m);
+
+      const rm = Math.max(1, Math.min(1440, parseInt(olRestMEl.value, 10) || 30));
+      cfg.overlordRestMins = rm;
+      olRestMEl.value = String(rm);
+      saveCfg();
+      renderOverlordUI();
+    };
+
+    olPlayHEl.onchange = syncOverlordInputs;
+    olPlayMEl.onchange = syncOverlordInputs;
+    olRestMEl.onchange = syncOverlordInputs;
+
+    D.getElementById('ol-spd-dec').onclick = () => {
+      cfg.overlordSpeed = clampSpeed(cfg.overlordSpeed - 0.25);
+      saveCfg();
+      if (cfg.overlordOn && overlordState.phase !== 'resting') {
+        setGameSpeed(cfg.overlordSpeed, false);
+      }
+      renderOverlordUI();
+    };
+    D.getElementById('ol-spd-inc').onclick = () => {
+      cfg.overlordSpeed = clampSpeed(cfg.overlordSpeed + 0.25);
+      saveCfg();
+      if (cfg.overlordOn && overlordState.phase !== 'resting') {
+        setGameSpeed(cfg.overlordSpeed, false);
+      }
+      renderOverlordUI();
+    };
+    D.getElementById('ol-spd-reset').onclick = () => {
+      cfg.overlordSpeed = 1.0;
+      saveCfg();
+      if (cfg.overlordOn) {
+        setGameSpeed(1.0, false);
+      }
+      renderOverlordUI();
+    };
+
+    D.getElementById('ol-reset-timer').onclick = () => {
+      overlordState.gamePlayMs = 0;
+      overlordState.lastTickAt = Date.now();
+      overlordState.restStartAt = null;
+      const cur = G();
+      overlordState.phase = (cfg.overlordOn && cur?.state === 'select' && !cur?.camp) ? 'resting' : (cfg.overlordOn ? 'playing' : 'idle');
+      if (overlordState.phase === 'resting') {
+        overlordState.restStartAt = Date.now();
+        setGameSpeed(1.0, false);
+      } else if (cfg.overlordOn) {
+        setGameSpeed(cfg.overlordSpeed, false);
+      }
+      renderOverlordUI();
+    };
+
+    olEnableEl.onchange = () => {
+      cfg.overlordOn = olEnableEl.checked;
+      saveCfg();
+      const cur = G();
+      if (cfg.overlordOn) {
+        overlordState.gamePlayMs = 0;
+        overlordState.lastTickAt = Date.now();
+        if (cur?.state === 'select' && !cur?.camp) {
+          overlordState.phase = 'resting';
+          overlordState.restStartAt = Date.now();
+          setGameSpeed(1.0, false);
+        } else {
+          overlordState.phase = 'playing';
+          overlordState.restStartAt = null;
+          setGameSpeed(cfg.overlordSpeed, false);
+        }
+        if (!cfg.running) {
+          btnEl.click();
+        }
+      } else {
+        overlordState.phase = 'idle';
+        overlordState.gamePlayMs = 0;
+        overlordState.lastTickAt = null;
+        overlordState.restStartAt = null;
+        renderSpeedUI();
+      }
+      renderOverlordUI();
+    };
+
+    if (cfg.overlordOn) {
+      overlordState.phase = (g?.state === 'select' && !g?.camp) ? 'resting' : 'playing';
+      overlordState.lastTickAt = Date.now();
+      if (overlordState.phase === 'resting') {
+        overlordState.restStartAt = Date.now();
+        setGameSpeed(1.0, false);
+      } else {
+        setGameSpeed(cfg.overlordSpeed, false);
+      }
+    }
+    renderOverlordUI();
 
     // ==================== 神羅天征分頁 UI 與控制 ====================
     const srToggleBtn = D.getElementById('sr-toggle-btn');
@@ -1850,6 +2303,7 @@
     });
     D.getElementById('ac-floor').onchange = e => { cfg.replayFloor = Math.max(1, parseInt(e.target.value, 10) || 1); saveCfg(); };
     bkeyEl.onchange = () => { cfg.balanceKeys = bkeyEl.checked; saveCfg(); };
+    stopFullEl.onchange = () => { cfg.stopOnFullInv = stopFullEl.checked; saveCfg(); };
     chestEl.onchange = () => { cfg.autoChest = chestEl.checked; saveCfg(); };
     lowEl.onchange = () => { cfg.lowPower = lowEl.checked; applyLowPower(); saveCfg(); };
     apEl.onchange = () => { cfg.antiPause = apEl.checked; saveCfg(); };
@@ -1898,23 +2352,42 @@
       } catch (e) {}
     };
 
+    const stopBotLoop = reasonMsg => {
+      cfg.running = false;
+      if (G()) G().walkTarget = null;
+      btnEl.textContent = '啟動自動掛機';
+      btnEl.style.background = '#8c2d19';
+      fab.style.borderColor = '#8c6d3f';
+      fab.style.color = '#e5b869';
+      setStatus(reasonMsg || '已停止');
+      applyLowPower();
+    };
+
     btnEl.onclick = () => {
-      cfg.running = !cfg.running;
       cfg.balanceKeys = bkeyEl.checked;
+      cfg.stopOnFullInv = stopFullEl.checked;
       cfg.autoChest = chestEl.checked;
       cfg.lowPower = lowEl.checked;
       cfg.antiPause = apEl.checked;
       cfg.mode = box.querySelector('input[name="ac-mode"]:checked').value;
       cfg.replayFloor = Math.max(1, parseInt(D.getElementById('ac-floor').value, 10) || 1);
-      if (!cfg.running && G()) G().walkTarget = null;
       saveCfg();
-      btnEl.textContent = cfg.running ? '停止掛機 (運行中)' : '啟動自動掛機';
-      btnEl.style.background = cfg.running ? '#2e6b3e' : '#8c2d19';
-      fab.style.borderColor = cfg.running ? '#3d8c5a' : '#8c6d3f';
-      fab.style.color = cfg.running ? '#7fd8be' : '#e5b869';
-      setStatus(cfg.running ? '運行中' : '已停止');
+
+      if (cfg.running) {
+        stopBotLoop('已停止');
+        return;
+      }
+
+      fullInvState.detectedAt = 0;
+      fullInvState.reason = '';
+      cfg.running = true;
+      btnEl.textContent = '停止掛機 (運行中)';
+      btnEl.style.background = '#2e6b3e';
+      fab.style.borderColor = '#3d8c5a';
+      fab.style.color = '#7fd8be';
+      setStatus('運行中');
       applyLowPower();
-      if (cfg.running) W.__acTryResume?.();
+      W.__acTryResume?.();
     };
 
     // ==================== 鑰匙與特殊關卡選關邏輯 ====================
@@ -2046,7 +2519,7 @@
           const label = String(r.label || '');
           const offer = r.start?.offer ?? 99;
           const spKey = detectSpecialKey(r, vOff, rOff);
-          const spMode = spKey ? (cfg.specialState[spKey] ?? 0) : 0;
+          const spMode = spKey ? (cfg.specialState[spKey] === 1 ? 1 : -1) : -1;
           const skipped = Boolean(spKey) && spMode === -1;
           const priority = Boolean(spKey) && spMode === 1;
           const act = typeof vOff?.act === 'number' ? vOff.act : (typeof rOff?.act === 'number' ? rOff.act : tabAct);
@@ -2069,7 +2542,7 @@
         return;
       }
 
-      // 2. 內定進入一般恐懼關卡，依高層與鑰匙平衡排序進入
+      // 2. 進入一般恐懼關卡（特殊關卡未勾選的皆視為跳過 ✗）
       const normalList = terrorRows
         .filter(c => !c.spKey && !c.skipped)
         .sort((a, b) => {
@@ -2089,18 +2562,105 @@
         return;
       }
 
-      // 3. 一般設定（空白）的特殊關卡作為後備
-      const otherSpecial = terrorRows
-        .filter(c => c.spKey && !c.skipped && c.spMode === 0)
-        .sort((a, b) => (b.tier - a.tier) || (a.offer - b.offer));
-      if (otherSpecial.length) {
-        const pick = otherSpecial[0];
-        setStatus('前往特殊: ' + (pick.label || (pick.spKey === 'torch' ? '火炬關卡' : '乳牛關')));
-        cur.startAt(cur.kit, pick.row.start);
-        return;
+      setStatus('無符合條件關卡');
+    };
+
+    // ==================== 大主宰：退回主畫面與重進羅格營地 ====================
+    const exitToMainMenu = cur => {
+      if (!cur) return;
+      try { cur.leaveCamp?.(); } catch (e) {}
+      D.body.classList.add('no-run');
+      try { cur.toMainMenu?.(); } catch (e) {}
+      setGameSpeed(1.0, false);
+    };
+
+    const enterCampFromMainMenu = async cur => {
+      if (!cur || typeof cur.enterCamp !== 'function') return;
+      D.body.classList.remove('no-run');
+      try {
+        await cur.enterCamp(cur.kit || null);
+      } catch (e) {}
+    };
+
+    const tickOverlord = async cur => {
+      const now = Date.now();
+      if (!cfg.overlordOn) {
+        overlordState.lastTickAt = now;
+        return false;
       }
 
-      setStatus('無符合條件關卡');
+      const dt = overlordState.lastTickAt ? Math.max(0, Math.min(5000, now - overlordState.lastTickAt)) : 0;
+      overlordState.lastTickAt = now;
+
+      const isMainMenu = Boolean(cur && cur.state === 'select' && !cur.camp);
+      const isInCamp = Boolean(cur && (cur.state === 'camp' || cur.state === 'town'));
+
+      if (isMainMenu) {
+        if (overlordState.phase !== 'resting') {
+          overlordState.phase = 'resting';
+          overlordState.gamePlayMs = 0;
+          overlordState.restStartAt = now;
+          setGameSpeed(1.0, false);
+        }
+        const restTarget = getRestTargetMs();
+        const elapsed = now - (overlordState.restStartAt || now);
+        const remain = Math.max(0, restTarget - elapsed);
+
+        if (remain > 0) {
+          setStatus(`大主宰休息中 (${fmtDuration(remain)})`);
+          if (mPaneOverlord.style.display !== 'none') renderOverlordUI();
+          return true;
+        }
+
+        if (now - overlordState.lastActionAt >= 2500) {
+          overlordState.lastActionAt = now;
+          setStatus('大主宰休息結束，返回羅格營地...');
+          await enterCampFromMainMenu(cur);
+          overlordState.phase = 'playing';
+          overlordState.gamePlayMs = 0;
+          overlordState.restStartAt = null;
+          setGameSpeed(cfg.overlordSpeed, false);
+          if (!cfg.running) {
+            btnEl.click();
+          }
+        }
+        if (mPaneOverlord.style.display !== 'none') renderOverlordUI();
+        return true;
+      }
+
+      if (overlordState.phase === 'resting') {
+        overlordState.phase = 'playing';
+        overlordState.gamePlayMs = 0;
+        overlordState.restStartAt = null;
+        setGameSpeed(cfg.overlordSpeed, false);
+      }
+
+      if (cur && (cur.state === 'playing' || isInCamp)) {
+        if (!speedState.isProtected && speedState.current !== cfg.overlordSpeed) {
+          setGameSpeed(cfg.overlordSpeed, false);
+        }
+        overlordState.gamePlayMs += dt * speedState.current;
+      }
+
+      const playTarget = getPlayTargetMs();
+      if (overlordState.gamePlayMs >= playTarget) {
+        overlordState.phase = 'pending_exit';
+        if (isInCamp && now - overlordState.lastActionAt >= 2500) {
+          overlordState.lastActionAt = now;
+          setStatus('大主宰時間到，退出至主畫面休息...');
+          exitToMainMenu(cur);
+          overlordState.phase = 'resting';
+          overlordState.gamePlayMs = 0;
+          overlordState.restStartAt = Date.now();
+          if (mPaneOverlord.style.display !== 'none') renderOverlordUI();
+          return true;
+        }
+      } else {
+        overlordState.phase = 'playing';
+      }
+
+      if (mPaneOverlord.style.display !== 'none') renderOverlordUI();
+      return false;
     };
 
     ['__acKiteTimer', '__acMagTimer', '__d2safeLoop', '__acLootLoop', '__acTimer'].forEach(k => {
@@ -2191,19 +2751,44 @@
       try {
         const cur = G();
         applyLowPower();
-        dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 結束:' + (cur && cur.runOver ? '是' : '否');
+        dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 倍率:' + speedState.current.toFixed(2) + 'x';
         if (cur && keyInfoEl) {
           const kc = getKeyCounts(cur);
           keyInfoEl.textContent = '鑰匙：恐懼 ' + kc.pk1 + ' | 憎恨 ' + kc.pk2 + ' | 毀滅 ' + kc.pk3;
         }
+
+        const handledByOverlord = await tickOverlord(cur);
+        if (handledByOverlord) return;
+
         if (!cfg.running) return;
         if (!cur) return setStatus('尋找遊戲實例...');
         if (autoResume(cur)) return;
+
+        if (cfg.stopOnFullInv) {
+          const fullReason = checkInventoryFull(cur);
+          if (fullReason) {
+            busy = false;
+            stopBotLoop('物品欄已滿，已停止掛機');
+            return;
+          }
+        }
 
         if (cur.state === 'town' || cur.state === 'camp') {
           if (busy) return;
           busy = true;
           await sleep(950);
+          if (cfg.stopOnFullInv) {
+            const fullReason = checkInventoryFull(cur);
+            if (fullReason) {
+              busy = false;
+              stopBotLoop('物品欄已滿，已停止掛機');
+              return;
+            }
+          }
+          if (cfg.overlordOn && overlordState.gamePlayMs >= getPlayTargetMs()) {
+            busy = false;
+            return;
+          }
           await handleCamp(cur);
           await sleep(1300);
           busy = false;
@@ -2234,7 +2819,8 @@
               if (typeof cur.callPortal === 'function') cur.callPortal(p);
             }
           } else {
-            setStatus('原地站樁輸出中...');
+            const olSuffix = cfg.overlordOn && overlordState.phase === 'pending_exit' ? ' (待回營退場)' : '';
+            setStatus('原地站樁輸出中...' + olSuffix);
           }
         }
       } catch (e) { busy = false; }
