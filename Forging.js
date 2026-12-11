@@ -21,7 +21,6 @@
     let totalTriesCount = 0;
 
     const PROBE_INTERVAL_MS = 60000;
-    const PROBE_WAIT_PACKET_MS = 4500;
     const PROBE_ALERT_EVERY_COUNT = 5;
 
     let netState = {
@@ -229,7 +228,6 @@
         return fallback;
     }
 
-    // 讀取畫面提示（包含「已提升」與「精煉失敗/淬鍊失敗」）
     function getForgeOutcomeNotice() {
         const helper = document.getElementById('ds-temper-helper');
         const forgeCanvases = [...document.querySelectorAll('.forge-text canvas.d2-text')];
@@ -271,7 +269,6 @@
         };
     }
 
-    // 計算裝備目前實際有效強化次數（失敗不會增加此數字）
     function getEffectiveForgeCount(anvilInfo) {
         const fd = anvilInfo?.forgeData;
         if (!fd || typeof fd !== 'object') return null;
@@ -364,6 +361,9 @@
             netState.probeTimer = null;
         }
         netState.probeInFlight = false;
+        netState.isDisconnected = false;
+        netState.initialAlertSent = false;
+        netState.retryFailCount = 0;
     }
 
     function hasServerDisconnectSignal(jsonObj, rawStr, httpStatus) {
@@ -386,53 +386,8 @@
         return false;
     }
 
-    function applyAndResetManualCalibrationCounts() {
-        const hits1El = document.getElementById('ds-sync-hits1');
-        const hits2El = document.getElementById('ds-sync-hits2');
-        const totalEl = document.getElementById('ds-sync-total');
-
-        const s1 = Math.max(0, parseInt(hits1El ? hits1El.value : 0) || 0);
-        const s2 = Math.max(0, parseInt(hits2El ? hits2El.value : 0) || 0);
-        const stotal = Math.max(0, parseInt(totalEl ? totalEl.value : 0) || 0);
-
-        const cfg = getModeConfig();
-        hitMap = {};
-        if (cfg.keys[0] && s1 > 0) hitMap[cfg.keys[0]] = s1;
-        if (cfg.keys[1] && s2 > 0) hitMap[cfg.keys[1]] = s2;
-        else if (s2 > 0) hitMap['_extra'] = s2;
-
-        totalTriesCount = Math.max(stotal, s1 + s2);
-
-        if (hits1El) hits1El.value = 0;
-        if (hits2El) hits2El.value = 0;
-        if (totalEl) totalEl.value = 0;
-
-        refreshProgressAndMatchUI('', '斷線校正同步', false);
-    }
-
-    function triggerDisconnectResume() {
-        const curEss = syncEssenceDisplay();
-        if (curEss <= 0) {
-            document.getElementById('ds-status').innerText = '❌ 恐懼精華不可為 0！';
-            return false;
-        }
-        applyAndResetManualCalibrationCounts();
-        stopPassiveProbeLoop();
-        netState.isDisconnected = false;
-        netState.initialAlertSent = false;
-        netState.retryFailCount = 0;
-        netState.lastActivityTime = Date.now();
-        window.__dsReconnectCount++;
-        document.getElementById('ds-status').innerText = '🔄 已套用自定義次數並清零輸入框，接續淬煉中...';
-        if (!state.running) {
-            state.running = true;
-            runLoop();
-        }
-        return true;
-    }
-
     async function runRealClickReconnectCheckOnce() {
-        if (!netState.isDisconnected || netState.probeInFlight) return;
+        if (!state.running || !netState.isDisconnected || netState.probeInFlight) return;
         if (!isForgeOpened('temper')) {
             openForge('temper');
             await new Promise(r => setTimeout(r, 400));
@@ -462,16 +417,19 @@
         syncEssenceDisplay();
         netState.probeInFlight = false;
 
+        if (!state.running) return;
+
         if (ok && netState.isDisconnected) {
             stopPassiveProbeLoop();
-            netState.isDisconnected = false;
-            netState.initialAlertSent = false;
-            netState.retryFailCount = 0;
             netState.lastActivityTime = Date.now();
             window.__dsReconnectCount++;
             refreshProgressAndMatchUI('', '重連打勾確認成功', false);
             await sendTelegramNotice('✅ V48自動淬鍊助手通知：重連打勾已成功，準備自動接續淬煉！');
-            triggerDisconnectResume();
+            if (statusEl) {
+                statusEl.innerText = '🔄 重連成功，接續自動淬煉中...';
+                statusEl.style.color = '#58d68d';
+            }
+            runLoop();
             return;
         }
 
@@ -486,13 +444,18 @@
     }
 
     function startPassiveProbeLoop() {
-        if (netState.probeTimer) return;
+        if (!state.running || netState.probeTimer) return;
         netState.probeTimer = setInterval(() => {
+            if (!state.running) {
+                stopPassiveProbeLoop();
+                return;
+            }
             runRealClickReconnectCheckOnce();
         }, PROBE_INTERVAL_MS);
     }
 
     async function markConnectionLost(reasonText = '') {
+        if (!state.running) return;
         const wasAlreadyDisconnected = netState.isDisconnected;
         netState.isDisconnected = true;
         if (!wasAlreadyDisconnected) {
@@ -512,6 +475,9 @@
 
     const analyzeData = (data, httpStatus = 200) => {
         try {
+            netState.lastActivityTime = Date.now();
+            if (!state.running) return;
+
             let rawStr = (typeof data === 'string') ? data : JSON.stringify(data);
             let jsonObj = null;
             if (typeof data === 'string') {
@@ -522,8 +488,6 @@
 
             if (hasServerDisconnectSignal(jsonObj, rawStr, httpStatus)) {
                 markConnectionLost(httpStatus ? `HTTP ${httpStatus}` : '伺服器提示');
-            } else {
-                netState.lastActivityTime = Date.now();
             }
         } catch (e) {}
     };
@@ -542,10 +506,10 @@
                     } catch (e) {}
                 });
                 this.addEventListener('error', function () {
-                    markConnectionLost('XHR 錯誤');
+                    if (state.running) markConnectionLost('XHR 錯誤');
                 });
                 this.addEventListener('timeout', function () {
-                    markConnectionLost('XHR 逾時');
+                    if (state.running) markConnectionLost('XHR 逾時');
                 });
             }
             return origSend.apply(this, arguments);
@@ -562,16 +526,16 @@
                 if (url && !url.match(/\.(png|jpg|jpeg|mp3|ogg|wav|wasm|js|css)$/i)) {
                     const clone = response.clone();
                     clone.text().then(text => analyzeData(text, response.status)).catch(() => {
-                        if (!response.ok && (response.status >= 500 || response.status === 408 || response.status === 429)) {
+                        if (state.running && !response.ok && (response.status >= 500 || response.status === 408 || response.status === 429)) {
                             markConnectionLost(`HTTP ${response.status}`);
                         }
                     });
-                } else if (!response.ok && (response.status >= 500 || response.status === 408 || response.status === 429)) {
+                } else if (state.running && !response.ok && (response.status >= 500 || response.status === 408 || response.status === 429)) {
                     markConnectionLost(`HTTP ${response.status}`);
                 }
                 return response;
             } catch (err) {
-                await markConnectionLost('網路請求失敗');
+                if (state.running) await markConnectionLost('網路請求失敗');
                 throw err;
             }
         };
@@ -661,17 +625,6 @@
                     <span>Chat ID:</span> <input id="ds-tg-chatid" type="text" value="${state.tgChatId}" style="width: 240px; background: #120d08; border: 1px solid #4a351d; color: #fff; font-size: 10px;">
                 </div>
             </div>
-            <div style="background: #1c140c; border: 1px solid #3d2b16; padding: 5px 8px; border-radius: 4px; font-size: 11px; display: flex; flex-direction: column; gap: 4px;">
-                <div style="color: #5dade2;">🔧 斷線後手動進度校正</div>
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
-                    <span>目標1: <input id="ds-sync-hits1" type="number" value="0" min="0" max="10" style="width: 34px; background: #120d08; border: 1px solid #4a351d; color: #fff; text-align: center;"></span>
-                    <span>目標2: <input id="ds-sync-hits2" type="number" value="0" min="0" max="10" style="width: 34px; background: #120d08; border: 1px solid #4a351d; color: #fff; text-align: center;"></span>
-                    <span>已淬煉: <input id="ds-sync-total" type="number" value="0" min="0" max="10" style="width: 34px; background: #120d08; border: 1px solid #4a351d; color: #fff; text-align: center;"></span>
-                </div>
-                <button id="ds-disconnect-resume-btn" style="width: 100%; padding: 4px; background: #1e3547; border: 1px solid #4a82ad; color: #8ed0ff; border-radius: 3px; cursor: pointer; font-weight: bold; font-size: 11px;">
-                    🔄 斷線繼續淬煉
-                </button>
-            </div>
             <div style="background: #140e09; border: 1px solid #3d2b16; padding: 5px 8px; border-radius: 4px; font-size: 11px; line-height: 1.4;">
                 <div id="ds-status" style="color: #e09f3e;">狀態：待機中 (V48)</div>
                 <div id="ds-progress">有效淬煉次數：0/10 | 目標(無)命中：0/2次</div>
@@ -745,10 +698,6 @@
 
     document.getElementById('ds-tg-token').onchange = (e) => localStorage.setItem('ds_tg_token', e.target.value.trim());
     document.getElementById('ds-tg-chatid').onchange = (e) => localStorage.setItem('ds_tg_chatid', e.target.value.trim());
-
-    document.getElementById('ds-disconnect-resume-btn').onclick = () => {
-        triggerDisconnectResume();
-    };
 
     document.getElementById('ds-close').onclick = () => {
         state.running = false;
@@ -829,6 +778,7 @@
             const curEssence = syncEssenceDisplay();
             if (curEssence <= 0) {
                 state.running = false;
+                stopPassiveProbeLoop();
                 const statusEl = document.getElementById('ds-status');
                 if (statusEl) {
                     statusEl.innerText = '🛑 恐懼精華已歸零 (0)，自動停止！';
@@ -847,6 +797,7 @@
                 document.getElementById('ds-status').innerText = '開啟淬鍊介面中...';
                 if (!openForge('temper')) {
                     state.running = false;
+                    stopPassiveProbeLoop();
                     break;
                 }
                 await sleep(400);
@@ -864,8 +815,10 @@
 
             const ok = await confirmForge();
             if (!ok) {
-                state.running = false;
-                await markConnectionLost('淬鍊執行逾時或無回應');
+                if (state.running) {
+                    state.running = false;
+                    await markConnectionLost('淬鍊執行逾時或無回應');
+                }
                 break;
             }
 
@@ -879,7 +832,6 @@
             const afterEffectiveCount = getEffectiveForgeCount(afterAnvil);
             const notice = getForgeOutcomeNotice();
 
-            // 判定本次是否淬鍊失敗：優先比對畫面失敗字樣，並以裝備有效強化次數未增加做雙重確認
             const noticeIndicatesFail = isFailureNotice(notice);
             const countUnchanged = (beforeEffectiveCount !== null && afterEffectiveCount !== null && afterEffectiveCount <= beforeEffectiveCount);
             const isTemperFailed = noticeIndicatesFail || countUnchanged;
@@ -893,7 +845,6 @@
                 continue;
             }
 
-            // 淬鍊成功才計入有效淬煉次數
             if (afterEffectiveCount !== null && afterEffectiveCount > totalTriesCount) {
                 totalTriesCount = Math.min(10, afterEffectiveCount);
             } else {
@@ -907,7 +858,6 @@
 
             refreshProgressAndMatchUI(matchedKey, notice, false);
 
-            // 達成條件判定
             let isComplete = false;
             if (cfg.mode === '2') {
                 if (cfg.keys.length > 0 && cfg.keys.some((k) => (hitMap[k] || 0) >= cfg.targetHits)) {
@@ -921,6 +871,7 @@
 
             if (isComplete) {
                 state.running = false;
+                stopPassiveProbeLoop();
                 if (statusEl) {
                     statusEl.textContent = `🎉 目標完全達成 (${matchedKey || cfg.keys[0]})！`;
                     statusEl.style.color = '#58d68d';
@@ -929,7 +880,6 @@
                 break;
             }
 
-            // 可勾選功能：前 3 次有效淬鍊未命中任何自定義詞條時直接執行清除
             const totalTargetHits = cfg.keys.reduce((sum, k) => sum + (hitMap[k] || 0), 0);
             if (isEarlyClear3Enabled() && cfg.keys.length > 0 && totalTriesCount >= 3 && totalTargetHits === 0) {
                 if (statusEl) statusEl.innerText = '🛑 前 3 次未命中自定義詞條，直接執行清除...';
@@ -937,7 +887,6 @@
                 continue;
             }
 
-            // 剩餘有效次數不足止損清除
             const remTries = 10 - totalTriesCount;
             let needMore = false;
             if (cfg.keys.length > 0) {
@@ -958,6 +907,9 @@
             }
         }
 
+        if (!state.running && !netState.isDisconnected) {
+            stopPassiveProbeLoop();
+        }
         syncEssenceDisplay();
         btn.innerText = '▶ 開始自動淬煉';
         btn.style.background = 'linear-gradient(180deg, #4a351d 0%, #2e2010 100%)';
@@ -966,6 +918,9 @@
     document.getElementById('ds-toggle-btn').onclick = () => {
         if (state.running) {
             state.running = false;
+            stopPassiveProbeLoop();
+            document.getElementById('ds-status').innerText = '⏹ 已停止自動淬煉';
+            document.getElementById('ds-status').style.color = '#e09f3e';
         } else {
             const curEss = syncEssenceDisplay();
             if (curEss <= 0) {
@@ -976,9 +931,6 @@
             hitMap = {};
             totalTriesCount = 0;
             window.__dsLatestForgeT = {};
-            netState.isDisconnected = false;
-            netState.initialAlertSent = false;
-            netState.retryFailCount = 0;
             refreshProgressAndMatchUI('', '狀態已歸零', false);
             document.getElementById('ds-status').innerText = '🔄 狀態已重置，準備執行淬煉...';
             state.running = true;
@@ -989,3 +941,4 @@
     syncEssenceDisplay();
     refreshProgressAndMatchUI();
 })();
+```[cite: 1]
