@@ -72,7 +72,7 @@
       belt: { label: '腰帶 (黃)', t: 'belt', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v7_1';
+    const CFG_KEY = 'ac_cfg_v8';
     const defCfg = {
       running: false,
       lowPower: true,
@@ -96,7 +96,6 @@
       shinraRingRadius: 135,
       shinraWaveBatch: 15,
       overlordOn: false,
-      overlordSpeed: 2.0,
       overlordPlayHours: 2,
       overlordPlayMins: 0,
       overlordRestMins: 30
@@ -106,6 +105,7 @@
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v7_1') ||
         localStorage.getItem('ac_cfg_v7') ||
         localStorage.getItem('ac_cfg_v6') ||
         localStorage.getItem('ac_cfg_v5') ||
@@ -164,7 +164,6 @@
       if (lm === 'anchor' || lm === 'ring' || lm === 'wave') legacyShinraMode = lm;
     } catch (e) {}
 
-    // 特殊關卡僅保留 1 (✓ 優先) 與 -1 (✗ 跳過)，若舊版為 0 則正規化為 -1
     const normSpecial = sp => {
       const base = { cow: -1, torch: 1 };
       if (!sp || typeof sp !== 'object') return base;
@@ -188,12 +187,6 @@
     const rawScale = Number(saved?.scale);
     const initScale = Number.isFinite(rawScale) ? Math.max(0.75, Math.min(1.35, +rawScale.toFixed(2))) : 1;
 
-    const clampSpeed = v => {
-      const n = Number(v);
-      if (!Number.isFinite(n)) return 1.0;
-      return Math.min(3.0, Math.max(1.0, Math.round(n * 100) / 100));
-    };
-
     const cfg = {
       ...defCfg,
       ...(saved && typeof saved === 'object' ? saved : {}),
@@ -213,7 +206,6 @@
       shinraRingRadius: Math.max(50, Math.round((Number(saved?.shinraRingRadius ?? 135) || 135))),
       shinraWaveBatch: Math.max(5, Math.round((Number(saved?.shinraWaveBatch ?? 15) || 15) / 5) * 5),
       overlordOn: Boolean(saved?.overlordOn),
-      overlordSpeed: clampSpeed(saved?.overlordSpeed ?? 2.0),
       overlordPlayHours: Math.max(0, Math.min(999, parseInt(saved?.overlordPlayHours ?? 2, 10) || 0)),
       overlordPlayMins: Math.max(0, Math.min(59, parseInt(saved?.overlordPlayMins ?? 0, 10) || 0)),
       overlordRestMins: Math.max(1, Math.min(1440, parseInt(saved?.overlordRestMins ?? 30, 10) || 30))
@@ -265,7 +257,6 @@
           shinraRingRadius: cfg.shinraRingRadius,
           shinraWaveBatch: cfg.shinraWaveBatch,
           overlordOn: cfg.overlordOn,
-          overlordSpeed: cfg.overlordSpeed,
           overlordPlayHours: cfg.overlordPlayHours,
           overlordPlayMins: cfg.overlordPlayMins,
           overlordRestMins: cfg.overlordRestMins
@@ -275,118 +266,15 @@
       } catch (e) {}
     };
 
-    // ==================== 內建變速控制引擎 (支援獨立手動調整 + 大主宰聯動 + 429 保護) ====================
     const speedState = {
       current: 1.0,
-      savedBefore429: null,
       isProtected: false,
-      protectTimer: null,
       lastRealTs: null,
       lastVirtTs: null
     };
 
-    const realSetTimeout = W.setTimeout.bind(W);
-
-    const broadcastSpeed = () => {
-      W.__D2_CURRENT_SPEED__ = speedState.current;
-      try {
-        W.dispatchEvent(new CustomEvent('d2:speed-change', {
-          detail: { speed: speedState.current, isProtected: speedState.isProtected }
-        }));
-      } catch (e) {}
-      W.__acRenderSpeedUI?.();
-    };
-
-    const setGameSpeed = (newSpeed, fromProtection = false) => {
-      const clamped = clampSpeed(newSpeed);
-      speedState.current = clamped;
-
-      if (speedState.current === 1.0 && speedState.lastRealTs !== null) {
-        speedState.lastVirtTs = speedState.lastRealTs;
-      }
-
-      if (!fromProtection) {
-        speedState.isProtected = false;
-        speedState.savedBefore429 = null;
-        if (speedState.protectTimer) {
-          clearTimeout(speedState.protectTimer);
-          speedState.protectTimer = null;
-        }
-      }
-      broadcastSpeed();
-    };
-
-    const trigger429Protection = () => {
-      if (!speedState.isProtected) {
-        speedState.savedBefore429 = speedState.current > 1.0 ? speedState.current : (cfg.overlordOn ? cfg.overlordSpeed : 1.5);
-      }
-      speedState.isProtected = true;
-      setGameSpeed(1.0, true);
-
-      if (speedState.protectTimer) clearTimeout(speedState.protectTimer);
-      speedState.protectTimer = realSetTimeout(() => {
-        speedState.isProtected = false;
-        const restoreTarget = speedState.savedBefore429 || (cfg.overlordOn ? cfg.overlordSpeed : 1.5);
-        speedState.savedBefore429 = null;
-        setGameSpeed(restoreTarget, false);
-      }, 15000);
-    };
-
-    if (!W.__acSpeedHooked) {
-      W.__acSpeedHooked = true;
-      const realRAF = W.requestAnimationFrame.bind(W);
-      const realFetch = W.fetch.bind(W);
-
-      W.requestAnimationFrame = callback => {
-        return realRAF(realTimestamp => {
-          const st = W.__acSpeedState;
-          if (!st) return callback(realTimestamp);
-          if (st.lastRealTs === null) {
-            st.lastRealTs = realTimestamp;
-            st.lastVirtTs = realTimestamp;
-          } else {
-            const delta = realTimestamp - st.lastRealTs;
-            st.lastVirtTs += delta * st.current;
-            st.lastRealTs = realTimestamp;
-          }
-          callback(st.lastVirtTs);
-        });
-      };
-
-      W.fetch = async (...args) => {
-        const response = await realFetch(...args);
-        const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-        if (url.includes('/api/save') && response.status === 429) {
-          W.__acTrigger429?.();
-        }
-        return response;
-      };
-
-      const origXHROpen = XMLHttpRequest.prototype.open;
-      const origXHRSend = XMLHttpRequest.prototype.send;
-      XMLHttpRequest.prototype.open = function (method, url, ...rest) {
-        this._reqUrl = url || '';
-        return origXHROpen.apply(this, [method, url, ...rest]);
-      };
-      XMLHttpRequest.prototype.send = function (...args) {
-        this.addEventListener('load', function () {
-          if (this._reqUrl && this._reqUrl.includes('/api/save') && this.status === 429) {
-            W.__acTrigger429?.();
-          }
-        });
-        return origXHRSend.apply(this, args);
-      };
-    }
-
     W.__acSpeedState = speedState;
-    W.__acTrigger429 = trigger429Protection;
-    W.__D2_SPEED_CTRL__ = {
-      version: 'V7.1-INTEGRATED',
-      setSpeed: setGameSpeed,
-      getSpeed: () => speedState.current,
-      getState: () => speedState
-    };
-    W.__D2_CURRENT_SPEED__ = speedState.current;
+    W.__D2_CURRENT_SPEED__ = 1.0;
 
     if (!W.__acVisHooked) {
       W.__acVisHooked = true;
@@ -890,7 +778,6 @@
     W.__acMatchesFilter = matchesGearFilter;
     W.__acGetItemZh = getItemZhName;
 
-    // ==================== 物品欄已滿偵測 ====================
     const fullInvState = {
       detectedAt: 0,
       reason: ''
@@ -980,7 +867,7 @@
     };
 
     const getSpeedInfo = () => {
-      return { linked: true, speed: speedState.current };
+      return { linked: false, speed: 1.0 };
     };
 
     const getPullIntervalMs = () => {
@@ -1149,7 +1036,7 @@
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V7.1-INTEGRATED',
+      version: 'V8-LITE',
       setAnchor: setShinraAnchor,
       pullEnemies,
       resetWaveState,
@@ -1160,7 +1047,7 @@
     // ==================== 大主宰狀態機 ====================
     const overlordState = {
       phase: 'idle',        // 'idle' | 'playing' | 'pending_exit' | 'resting'
-      gamePlayMs: 0,        // 累計遊戲內遊玩毫秒數 (現實經過毫秒 * 當前倍率)
+      gamePlayMs: 0,        // 累計遊玩毫秒數
       lastTickAt: null,     // 上次輪詢時間戳
       restStartAt: null,    // 主畫面休息開始時間戳
       lastActionAt: 0       // 防止重複觸發退場/進場的冷卻時間戳
@@ -1195,110 +1082,110 @@
 
     const stTag = D.createElement('style');
     stTag.textContent =
-      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:14px/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;transform-origin:top left;color-scheme:dark;accent-color:#e5b869;}' +
-      '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:14px;min-height:32px;padding:4px 6px;}' +
-      '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:17px;height:17px;flex-shrink:0;margin:0;cursor:pointer;}' +
+      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:13.5px/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;transform-origin:top left;color-scheme:dark;accent-color:#e5b869;}' +
+      '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:13.5px;min-height:30px;padding:3px 6px;}' +
+      '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:16px;height:16px;flex-shrink:0;margin:0;cursor:pointer;}' +
       '#ac-wrap label{cursor:pointer;}' +
-      '#ac-wrap button{cursor:pointer;border-radius:5px;touch-action:manipulation;font-size:14px;}' +
+      '#ac-wrap button{cursor:pointer;border-radius:5px;touch-action:manipulation;font-size:13px;white-space:nowrap;flex-shrink:0;box-sizing:border-box;}' +
       '.ac-chk{display:flex;align-items:center;gap:7px;line-height:1.35;}' +
       '.ac-inl{display:inline-flex;align-items:center;gap:6px;line-height:1.35;}' +
-      '#ac-fab{display:none;width:auto;min-width:78px;height:40px;padding:0 14px;border-radius:20px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:14px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 10px rgba(0,0,0,0.65);}' +
-      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:10px 12px;width:clamp(320px,92vw,580px);max-width:calc(100vw - 12px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
-      '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;font-weight:bold;font-size:15px;color:#e5b869;cursor:move;touch-action:none;padding-bottom:7px;border-bottom:1px solid #3a3020;}' +
-      '.ac-tb{cursor:pointer;color:#ddd;padding:4px 10px;min-height:26px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:13px;touch-action:manipulation;}' +
-      '.ac-tab{flex:1;padding:8px 3px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:13px;white-space:nowrap;}' +
+      '#ac-fab{display:none;width:auto;min-width:74px;height:38px;padding:0 12px;border-radius:19px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:13.5px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 10px rgba(0,0,0,0.65);}' +
+      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:9px 10px;width:clamp(312px,92vw,460px);max-width:calc(100vw - 12px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
+      '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;font-weight:bold;font-size:14.5px;color:#e5b869;cursor:move;touch-action:none;padding-bottom:6px;border-bottom:1px solid #3a3020;}' +
+      '.ac-tb{cursor:pointer;color:#ddd;padding:2px 8px;min-height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:12px;white-space:nowrap;flex-shrink:0;touch-action:manipulation;}' +
+      '.ac-tab{flex:1 1 0;min-width:0;padding:7px 4px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
       '.ac-tab.on{background:#3a2e19;color:#ffd700;border-color:#8c6d3f;font-weight:bold;}' +
-      '.ac-box{border:1px solid #382e1e;background:#121216;border-radius:6px;padding:8px 9px;margin-bottom:8px;}' +
+      '.ac-box{border:1px solid #382e1e;background:#121216;border-radius:6px;padding:7px 8px;margin-bottom:7px;}' +
       '.ac-w{width:100%;}' +
       '.ac-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid #222;}' +
       '.ac-row label{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:13px;}' +
-      '.ac-kw-tag{display:inline-flex;align-items:center;gap:5px;background:#2b2315;border:1px solid #755b32;color:#ffd700;padding:3px 9px;border-radius:12px;font-size:13px;max-width:100%;}' +
-      '.ac-grp-tag{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#172721;border:1px solid #356b53;color:#b2f5d6;padding:5px 9px;border-radius:6px;font-size:13px;line-height:1.35;}' +
-      '.ac-kw-del{cursor:pointer;color:#f88;font-weight:bold;padding:0 5px;font-size:16px;line-height:1;flex-shrink:0;}' +
+      '.ac-kw-tag{display:inline-flex;align-items:center;gap:5px;background:#2b2315;border:1px solid #755b32;color:#ffd700;padding:3px 8px;border-radius:12px;font-size:12.5px;max-width:100%;}' +
+      '.ac-grp-tag{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#172721;border:1px solid #356b53;color:#b2f5d6;padding:5px 8px;border-radius:6px;font-size:12.5px;line-height:1.35;}' +
+      '.ac-kw-del{cursor:pointer;color:#f88;font-weight:bold;padding:0 4px;font-size:15px;line-height:1;flex-shrink:0;}' +
       '#ac-kw-drop{display:none;max-height:170px;overflow-y:auto;border:1px solid #5a4929;background:#19191d;border-radius:4px;margin-top:5px;}' +
-      '.ac-kw-opt{padding:7px 8px;font-size:13px;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:8px;}' +
+      '.ac-kw-opt{padding:7px 8px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:8px;}' +
       '.ac-kw-opt:hover{background:#2d2518;color:#ffd700;}' +
-      '#d2-affix-box{max-height:min(320px,34dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 8px;margin-bottom:7px;background:#111;border-radius:4px;}' +
+      '#d2-affix-box{max-height:min(300px,32dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 8px;margin-bottom:6px;background:#111;border-radius:4px;}' +
       '.ac-sp-row{display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:4px 6px;border-radius:4px;background:rgba(255,255,255,0.02);border:1px solid #2a2419;}' +
       '.ac-sp-row:hover{background:rgba(255,255,255,0.06);}' +
-      '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid #232018;}' +
+      '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #232018;flex-wrap:wrap;}' +
       '.ac-sr-ctrl:last-child{border-bottom:none;}' +
-      '.ac-step-btn{min-width:44px;height:30px;padding:0 8px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;}' +
+      '.ac-step-btn{min-width:42px;height:28px;padding:0 7px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;font-size:12px;}' +
       '.ac-step-btn:active{background:#3d3527;}' +
-      '.ac-sr-mode{flex:1;padding:7px 6px;background:#1d1d22;color:#ccc;border:1px solid #4a4a52;font-weight:bold;}' +
+      '.ac-sr-mode{flex:1 1 0;min-width:0;padding:7px 5px;background:#1d1d22;color:#ccc;border:1px solid #4a4a52;font-weight:bold;font-size:12.5px;}' +
       '.ac-sr-mode.on{background:#1b382c;color:#7fd8be;border-color:#3d8c5a;}' +
-      '@media (min-width:600px) and (max-width:1024px){#ac-panel{width:clamp(460px,80vw,680px);}}' +
+      '@media (min-width:600px) and (max-width:1024px){#ac-panel{width:clamp(380px,64vw,480px);}}' +
       '@media (pointer:coarse){' +
-        '#ac-wrap{font-size:15px;}' +
-        '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{font-size:16px;min-height:36px;}' +
-        '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:19px;height:19px;}' +
-        '.ac-tb{min-height:30px;padding:5px 12px;font-size:14px;}' +
-        '.ac-tab{padding:9px 3px;font-size:14px;}' +
+        '#ac-wrap{font-size:14px;}' +
+        '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{font-size:15px;min-height:34px;}' +
+        '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:18px;height:18px;}' +
+        '.ac-tb{min-height:28px;padding:3px 9px;font-size:12.5px;}' +
+        '.ac-tab{padding:8px 4px;font-size:13px;}' +
         '.ac-row{padding:6px 0;}' +
-        '.ac-row label{font-size:14px;}' +
+        '.ac-row label{font-size:13.5px;}' +
       '}';
     wrap.appendChild(stTag);
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V7.1助手';
+    fab.textContent = 'V8助手';
 
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V7.1爬塔助手</span>' +
-      '<span style="display:flex;gap:5px;flex-shrink:0;">' +
+      '<div id="ac-drag"><span>:: V8爬塔助手</span>' +
+      '<span style="display:flex;gap:4px;flex-shrink:0;">' +
       '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
       '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
       '<span id="ac-op" class="ac-tb" data-nodrag="1" style="color:#9fd3ff;">透</span>' +
       '<span id="ac-min" class="ac-tb" data-nodrag="1" style="color:#ffd700;">－</span></span></div>' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#bbb;margin-bottom:7px;font-family:monospace;flex-wrap:wrap;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#bbb;margin-bottom:6px;font-family:monospace;flex-wrap:wrap;">' +
       '<span id="ac-debug">連線:' + (g ? '正常' : '尋找中') + ' | 狀態:' + (g ? g.state : '-') + '</span>' +
       '<span id="ac-state" style="color:#7fd8be;font-weight:bold;">待命</span></div>' +
-      '<div style="display:flex;gap:4px;margin-bottom:8px;">' +
+      '<div style="display:flex;gap:4px;margin-bottom:7px;">' +
       '<button id="ac-mtab-bot" class="ac-tab on">自動爬層</button>' +
-      '<button id="ac-mtab-loot" class="ac-tab">詞綴 / 特定裝</button>' +
+      '<button id="ac-mtab-loot" class="ac-tab">詞綴/特定裝</button>' +
       '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button>' +
       '<button id="ac-mtab-overlord" class="ac-tab">大主宰</button></div>' +
 
       // === 分頁 1：自動爬層 ===
       '<div id="ac-mpane-bot">' +
-      '<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;">' +
+      '<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;">' +
       '<label class="ac-inl"><input type="radio" name="ac-mode" value="highest" ' + (cfg.mode === 'highest' ? 'checked' : '') + '> 衝最高層</label>' +
-      '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:54px;"> 層</label></div>' +
-      '<label class="ac-chk" style="margin-bottom:7px;color:#ffb48a;"><input type="checkbox" id="ac-stop-full" ' + (cfg.stopOnFullInv ? 'checked' : '') + '> 偵測到物品欄已滿時停止掛機</label>' +
+      '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:52px;"> 層</label></div>' +
+      '<label class="ac-chk" style="margin-bottom:6px;color:#ffb48a;"><input type="checkbox" id="ac-stop-full" ' + (cfg.stopOnFullInv ? 'checked' : '') + '> 偵測到物品欄已滿時停止掛機</label>' +
 
       '<div class="ac-box">' +
-      '<div style="color:#ff9ee2;font-size:12px;font-weight:bold;margin-bottom:5px;">特殊關卡獨立設定 (✓=優先 / ✗=跳過)</div>' +
-      '<div id="ac-sp-box" style="display:flex;flex-direction:column;gap:5px;"></div>' +
+      '<div style="color:#ff9ee2;font-size:12px;font-weight:bold;margin-bottom:4px;">特殊關卡獨立設定 (✓=優先 / ✗=跳過)</div>' +
+      '<div id="ac-sp-box" style="display:flex;flex-direction:column;gap:4px;"></div>' +
       '</div>' +
 
-      '<label class="ac-chk" style="margin-bottom:4px;color:#ffd700;"><input type="checkbox" id="ac-bkey" ' + (cfg.balanceKeys ? 'checked' : '') + '> 依鑰匙缺口補平衡 (恐懼/憎恨/毀滅)</label>' +
-      '<div id="ac-key-info" style="font-size:12px;color:#ccc;margin-bottom:8px;padding-left:24px;font-family:monospace;">鑰匙：讀取中...</div>' +
+      '<label class="ac-chk" style="margin-bottom:3px;color:#ffd700;"><input type="checkbox" id="ac-bkey" ' + (cfg.balanceKeys ? 'checked' : '') + '> 依鑰匙缺口補平衡 (恐懼/憎恨/毀滅)</label>' +
+      '<div id="ac-key-info" style="font-size:12px;color:#ccc;margin-bottom:7px;padding-left:23px;font-family:monospace;">鑰匙：讀取中...</div>' +
 
       '<div class="ac-box">' +
-      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:3px;"><input type="checkbox" id="ac-loot-on" ' + (cfg.lootOn ? 'checked' : '') + '> 啟用自動吸取與過濾</label>' +
-      '<div style="font-size:12px;color:#bbb;margin-bottom:7px;padding-left:24px;">精華、鑰匙與三王器官(角/眼/腦)必撿保留</div>' +
-      '<div style="display:flex;flex-direction:column;gap:7px;">' +
+      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:2px;"><input type="checkbox" id="ac-loot-on" ' + (cfg.lootOn ? 'checked' : '') + '> 啟用自動吸取與過濾</label>' +
+      '<div style="font-size:12px;color:#bbb;margin-bottom:6px;padding-left:23px;">精華、鑰匙與三王器官(角/眼/腦)必撿保留</div>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;">' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="radio" name="ac-gmode" value="all" ' + (cfg.gearMode === 'all' ? 'checked' : '') + '> 裝備全吸 (依篩選拾取)</label>' +
       '<label class="ac-chk" style="color:#a8f0cf;"><input type="radio" name="ac-gmode" value="usr" ' + (cfg.gearMode === 'usr' ? 'checked' : '') + '> 只撿暗金 / 套裝 / 符文 (依篩選拾取)</label>' +
       '<label class="ac-chk" style="color:#ffd700;"><input type="radio" name="ac-gmode" value="filter" ' + (cfg.gearMode === 'filter' ? 'checked' : '') + '> 詞綴 / 特定裝過濾 (達標進包，未達標全賣)</label>' +
-      '</div><div id="ac-filter-tip" style="color:#9f9;font-size:12px;margin-top:7px;word-break:break-all;"></div></div>' +
+      '</div><div id="ac-filter-tip" style="color:#9f9;font-size:12px;margin-top:6px;word-break:break-all;"></div></div>' +
 
-      '<div style="display:flex;flex-direction:column;gap:6px;margin-bottom:9px;">' +
+      '<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">' +
       '<label class="ac-chk" style="color:#e5b869;"><input type="checkbox" id="ac-chest" ' + (cfg.autoChest ? 'checked' : '') + '> 自動開寶箱</label>' +
       '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="ac-low" ' + (cfg.lowPower ? 'checked' : '') + '> 戰鬥省電模式</label>' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="checkbox" id="ac-ap" ' + (cfg.antiPause ? 'checked' : '') + '> 防切窗暫停與自動繼續</label>' +
       '</div>' +
-      '<button id="ac-btn" class="ac-w" style="padding:10px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:15px;">啟動自動掛機</button></div>' +
+      '<button id="ac-btn" class="ac-w" style="padding:9px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:14.5px;">啟動自動掛機</button></div>' +
 
       // === 分頁 2：詞綴 / 特定裝查詢 ===
       '<div id="ac-mpane-loot" style="display:none;">' +
       '<div class="ac-box">' +
       '<div style="color:#ffd700;font-weight:bold;margin-bottom:5px;">特定裝關鍵字 (最多 5 個，不比對底材)</div>' +
-      '<div style="display:flex;gap:6px;">' +
+      '<div style="display:flex;gap:6px;align-items:center;">' +
       '<input id="ac-kw-inp" type="text" placeholder="輸入中/英文名聯想候補..." style="flex:1;min-width:0;">' +
-      '<button id="ac-kw-add" style="padding:4px 12px;background:#2d2518;color:#ffd700;border:1px solid #755b32;flex-shrink:0;">加入</button></div>' +
+      '<button id="ac-kw-add" style="padding:4px 11px;min-height:30px;background:#2d2518;color:#ffd700;border:1px solid #755b32;">加入</button></div>' +
       '<div id="ac-kw-drop"></div>' +
       '<div id="ac-kw-tags" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;"></div></div>' +
       '<div class="ac-box">' +
@@ -1306,32 +1193,32 @@
       '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
       '<select id="d2-slot" style="flex:1;min-width:0;color:#ffd700;border-color:#6e5a35;">' +
       Object.entries(slotMeta).map(([k, v]) => '<option value="' + k + '" ' + (B.slot === k ? 'selected' : '') + '>' + v.label + '</option>').join('') +
-      '</select><select id="d2-cls" style="width:92px;flex-shrink:0;color:#9fd3ff;">' +
+      '</select><select id="d2-cls" style="width:86px;flex-shrink:0;color:#9fd3ff;">' +
       clsKeys.map((k, i) => '<option value="' + k + '" ' + (B.cls === k ? 'selected' : '') + '>' + clsNames[i] + '</option>').join('') +
       '</select></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
       '<input id="d2-search" type="text" placeholder="搜尋詞綴 (例: 全抗, 生命)..." style="flex:1;min-width:0;">' +
-      '<select id="d2-match" style="width:112px;flex-shrink:0;color:#ffd700;">' +
+      '<select id="d2-match" style="width:104px;flex-shrink:0;color:#ffd700;">' +
       [['all', '全部符合'], ['any', '任一(複選)'], ['2', '中2條(複選)'], ['3', '中3條(複選)']].map(([k, n]) => '<option value="' + k + '" ' + (B.match === k ? 'selected' : '') + '>' + n + '</option>').join('') +
       '</select></div><div id="d2-affix-box"></div>' +
       '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
-      '<button id="d2-add-grp" style="flex:2;padding:7px 6px;background:#243b30;color:#9ff0c8;border:1px solid #418566;font-weight:bold;">+ 新增篩選組 (0/5)</button>' +
-      '<button id="d2-clear-b" style="flex:1;padding:7px 6px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;">清空勾選</button></div>' +
+      '<button id="d2-add-grp" style="flex:1.4;min-width:0;padding:7px 8px;background:#243b30;color:#9ff0c8;border:1px solid #418566;font-weight:bold;font-size:12.5px;">+ 新增篩選組 (0/5)</button>' +
+      '<button id="d2-clear-b" style="padding:7px 10px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12.5px;">清空勾選</button></div>' +
       '<div id="d2-grp-tags" style="display:flex;flex-direction:column;gap:5px;"></div></div>' +
-      '<button id="d2-apply-b" class="ac-w" style="padding:10px 6px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:15px;">套用查詢過濾</button>' +
-      '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:7px;padding-top:6px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
+      '<button id="d2-apply-b" class="ac-w" style="padding:9px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14.5px;">套用查詢過濾</button>' +
+      '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
 
       // === 分頁 3：神羅天征 ===
       '<div id="ac-mpane-shinra" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
-      '<span style="color:#ffd700;font-weight:bold;">神羅天征（自動吸怪・變速同步）</span>' +
-      '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1.00x / 1000ms</span></div>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
+      '<span style="color:#ffd700;font-weight:bold;">神羅天征（自動吸怪）</span>' +
+      '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1000ms</span></div>' +
       '<div id="sr-status-desc" style="font-size:12px;color:#bbb;margin-bottom:8px;line-height:1.45;">狀態讀取中...</div>' +
       '<div style="display:flex;gap:6px;margin-bottom:8px;">' +
-      '<button id="sr-toggle-btn" style="flex:2;padding:9px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;">開啟神羅天征</button>' +
-      '<button id="sr-anchor-btn" style="flex:1.4;padding:9px 8px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;">更新定點座標</button></div>' +
-      '<div style="display:flex;gap:6px;">' +
+      '<button id="sr-toggle-btn" style="flex:1.2;min-width:0;padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:12.5px;">開啟神羅天征</button>' +
+      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">更新定點座標</button></div>' +
+      '<div style="display:flex;gap:5px;">' +
       '<button class="ac-sr-mode" data-m="anchor">定點模式</button>' +
       '<button class="ac-sr-mode" data-m="ring">環繞模式</button>' +
       '<button class="ac-sr-mode" data-m="wave">層波模式</button></div>' +
@@ -1340,24 +1227,24 @@
       '<div class="ac-box">' +
       '<div style="color:#7fd8be;font-weight:bold;margin-bottom:4px;">模式參數自訂</div>' +
       '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">定點模式距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+      '<span style="color:#f2e9d8;">定點距離 (步進 50)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
       '<button id="sr-dist-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-dist-val" style="min-width:46px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
+      '<span id="sr-dist-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
       '<button id="sr-dist-inc" class="ac-step-btn">+50</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">環繞模式距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+      '<span style="color:#f2e9d8;">環繞距離 (步進 50)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
       '<button id="sr-ring-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-ring-val" style="min-width:46px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">135</span>' +
+      '<span id="sr-ring-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">135</span>' +
       '<button id="sr-ring-inc" class="ac-step-btn">+50</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">層波一次吸怪數量 (步進 5)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
+      '<span style="color:#f2e9d8;">層波吸怪數 (步進 5)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
       '<button id="sr-wave-dec" class="ac-step-btn">-5</button>' +
-      '<span id="sr-wave-val" style="min-width:46px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">15</span>' +
+      '<span id="sr-wave-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">15</span>' +
       '<button id="sr-wave-inc" class="ac-step-btn">+5</button></span></div>' +
       '</div>' +
       '<div id="sr-feedback" style="font-size:12px;color:#9f9;min-height:18px;"></div>' +
@@ -1366,55 +1253,35 @@
       // === 分頁 4：大主宰 ===
       '<div id="ac-mpane-overlord" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:5px;">獨立加速助手 (未啟用大主宰亦可手動調整生效)</div>' +
-      '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">目前生效倍率</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
-      '<button id="ol-live-dec" class="ac-step-btn">-0.25</button>' +
-      '<span id="ol-live-val" style="min-width:52px;text-align:center;color:#4ade80;font-weight:bold;font-family:monospace;">1.00x</span>' +
-      '<button id="ol-live-inc" class="ac-step-btn">+0.25</button>' +
-      '<button id="ol-live-reset" class="ac-step-btn" style="color:#cbd5e1;">1.0x</button></span></div>' +
-      '<div id="ol-spd-status" style="font-size:12px;color:#94a3b8;margin-top:4px;font-family:monospace;">存檔限流監控中 (1.00x ~ 3.00x)</div>' +
+      '<div style="margin-bottom:5px;">' +
+      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;font-size:14.5px;"><input type="checkbox" id="ol-enable" ' + (cfg.overlordOn ? 'checked' : '') + '> 啟用大主宰自動循環</label></div>' +
+      '<div style="font-size:12px;color:#bbb;line-height:1.45;">勾選後依設定時間累計遊玩時長；達標回羅格營地時退至主畫面休息，時間到再進營地繼續掛機循環。</div>' +
       '</div>' +
 
       '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
-      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;font-size:15px;"><input type="checkbox" id="ol-enable" ' + (cfg.overlordOn ? 'checked' : '') + '> 啟用大主宰自動循環</label>' +
-      '<span id="ol-spd-badge" style="font-size:12px;color:#ffd700;font-family:monospace;">目標: ' + cfg.overlordSpeed.toFixed(2) + 'x</span></div>' +
-      '<div style="font-size:12px;color:#bbb;line-height:1.45;margin-bottom:6px;">勾選後依設定倍率自動加速並累計遊戲內時間；達標回羅格營地時退至主畫面休息，時間到再進營地繼續掛機循環。</div>' +
+      '<div style="color:#ff9ee2;font-weight:bold;margin-bottom:5px;">循環時間設定</div>' +
       '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">大主宰啟動倍率</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:6px;">' +
-      '<button id="ol-spd-dec" class="ac-step-btn">-0.25</button>' +
-      '<span id="ol-spd-val" style="min-width:52px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">' + cfg.overlordSpeed.toFixed(2) + 'x</span>' +
-      '<button id="ol-spd-inc" class="ac-step-btn">+0.25</button>' +
-      '<button id="ol-spd-reset" class="ac-step-btn" style="color:#cbd5e1;">1.0x</button></span></div>' +
-      '</div>' +
-
-      '<div class="ac-box">' +
-      '<div style="color:#ff9ee2;font-weight:bold;margin-bottom:6px;">循環時間設定</div>' +
-      '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">遊戲內累計遊玩時間</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
-      '<input id="ol-play-h" type="number" inputmode="numeric" min="0" max="999" value="' + cfg.overlordPlayHours + '" style="width:54px;text-align:center;color:#ffd700;">' +
-      '<span style="color:#ccc;">小時</span>' +
-      '<input id="ol-play-m" type="number" inputmode="numeric" min="0" max="59" value="' + cfg.overlordPlayMins + '" style="width:54px;text-align:center;color:#ffd700;">' +
-      '<span style="color:#ccc;">分鐘</span>' +
+      '<span style="color:#f2e9d8;">累計遊玩時間</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
+      '<input id="ol-play-h" type="number" inputmode="numeric" min="0" max="999" value="' + cfg.overlordPlayHours + '" style="width:50px;text-align:center;color:#ffd700;">' +
+      '<span style="color:#ccc;font-size:12.5px;">時</span>' +
+      '<input id="ol-play-m" type="number" inputmode="numeric" min="0" max="59" value="' + cfg.overlordPlayMins + '" style="width:50px;text-align:center;color:#ffd700;">' +
+      '<span style="color:#ccc;font-size:12.5px;">分</span>' +
       '</span></div>' +
 
       '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">主畫面休息等待時間</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
-      '<input id="ol-rest-m" type="number" inputmode="numeric" min="1" max="1440" value="' + cfg.overlordRestMins + '" style="width:66px;text-align:center;color:#7fd8be;">' +
-      '<span style="color:#ccc;">分鐘</span>' +
+      '<span style="color:#f2e9d8;">主畫面休息時間</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
+      '<input id="ol-rest-m" type="number" inputmode="numeric" min="1" max="1440" value="' + cfg.overlordRestMins + '" style="width:62px;text-align:center;color:#7fd8be;">' +
+      '<span style="color:#ccc;font-size:12.5px;">分</span>' +
       '</span></div>' +
       '</div>' +
 
       '<div class="ac-box" style="background:#151820;border-color:#3a4a63;">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px;">' +
       '<span style="color:#9fd3ff;font-weight:bold;">大主宰即時進度</span>' +
-      '<button id="ol-reset-timer" style="padding:3px 9px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12px;">重置計時</button></div>' +
-      '<div id="ol-progress-txt" style="font-size:13px;color:#f2e9d8;font-family:monospace;line-height:1.55;">狀態：尚未啟用大主宰</div>' +
+      '<button id="ol-reset-timer" style="padding:3px 9px;min-height:26px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12px;">重置計時</button></div>' +
+      '<div id="ol-progress-txt" style="font-size:12.5px;color:#f2e9d8;font-family:monospace;line-height:1.55;">狀態：尚未啟用大主宰</div>' +
       '</div>' +
       '</div>';
 
@@ -1436,7 +1303,6 @@
     const apEl = D.getElementById('ac-ap');
     const setStatus = t => { stEl.textContent = t; stEl.title = t; };
 
-    // ==================== 特殊關卡獨立設定 UI (僅 ✓ 優先 / ✗ 跳過) ====================
     const specialDefs = [
       { key: 'cow', name: '乳牛關' },
       { key: 'torch', name: '火炬關卡' }
@@ -1472,7 +1338,6 @@
     };
     renderSpecials();
 
-    // ==================== 視窗縮放、位置與分頁切換 ====================
     const getVp = () => ({
       vw: D.documentElement.clientWidth || W.innerWidth,
       vh: D.documentElement.clientHeight || W.innerHeight
@@ -1644,42 +1509,14 @@
     bindDrag(fab, true, () => { fab.style.display = 'none'; box.style.display = 'block'; applyUiStyle(); });
     D.getElementById('ac-min').onclick = () => { box.style.display = 'none'; fab.style.display = 'flex'; applyFabPos(); };
 
-    // ==================== 大主宰與獨立變速分頁 UI 與控制 ====================
+    // ==================== 大主宰循環分頁 UI 與控制 ====================
     const olEnableEl = D.getElementById('ol-enable');
-    const olLiveVal = D.getElementById('ol-live-val');
-    const olSpdBadge = D.getElementById('ol-spd-badge');
-    const olSpdVal = D.getElementById('ol-spd-val');
-    const olSpdStatus = D.getElementById('ol-spd-status');
     const olPlayHEl = D.getElementById('ol-play-h');
     const olPlayMEl = D.getElementById('ol-play-m');
     const olRestMEl = D.getElementById('ol-rest-m');
     const olProgressTxt = D.getElementById('ol-progress-txt');
 
-    const renderSpeedUI = () => {
-      if (olLiveVal) {
-        olLiveVal.textContent = `${speedState.current.toFixed(2)}x`;
-        olLiveVal.style.color = speedState.isProtected ? '#f87171' : (speedState.current > 1.0 ? '#4ade80' : '#e2e8f0');
-      }
-      if (olSpdVal) olSpdVal.textContent = `${cfg.overlordSpeed.toFixed(2)}x`;
-      if (olSpdBadge) {
-        olSpdBadge.textContent = `目標: ${cfg.overlordSpeed.toFixed(2)}x`;
-      }
-      if (olSpdStatus) {
-        if (speedState.isProtected) {
-          olSpdStatus.style.color = '#f87171';
-          olSpdStatus.textContent = '⚠️ 偵測到存檔 429 限流，已強制降至 1.00x 保護 15 秒';
-        } else {
-          olSpdStatus.style.color = '#94a3b8';
-          olSpdStatus.textContent = cfg.overlordOn
-            ? `大主宰聯動中 | 生效倍率: ${speedState.current.toFixed(2)}x`
-            : `獨立加速模式 | 目前倍率: ${speedState.current.toFixed(2)}x`;
-        }
-      }
-    };
-    W.__acRenderSpeedUI = renderSpeedUI;
-
     const renderOverlordUI = () => {
-      renderSpeedUI();
       if (!olProgressTxt) return;
       const playTarget = getPlayTargetMs();
       const restTarget = getRestTargetMs();
@@ -1687,7 +1524,7 @@
       if (!cfg.overlordOn) {
         olProgressTxt.style.color = '#aaa';
         olProgressTxt.innerHTML =
-          `狀態：尚未啟用大主宰（可獨立使用上方倍率加速）<br>` +
+          `狀態：尚未啟用大主宰<br>` +
           `設定目標：遊玩 ${fmtDuration(playTarget)} ／ 主畫面休息 ${cfg.overlordRestMins} 分鐘`;
         return;
       }
@@ -1703,28 +1540,14 @@
         olProgressTxt.style.color = '#ff9ee2';
         olProgressTxt.innerHTML =
           `階段：<b style="color:#ff9ee2;">已達標，等待回羅格營地退至主畫面</b><br>` +
-          `累計遊戲時間：${fmtDuration(overlordState.gamePlayMs)} ／ ${fmtDuration(playTarget)}`;
+          `累計遊玩時間：${fmtDuration(overlordState.gamePlayMs)} ／ ${fmtDuration(playTarget)}`;
       } else {
         const remainPlay = Math.max(0, playTarget - overlordState.gamePlayMs);
         olProgressTxt.style.color = '#f2e9d8';
         olProgressTxt.innerHTML =
-          `階段：<b style="color:#4ade80;">累積遊戲時間中 (${speedState.current.toFixed(2)}x)</b><br>` +
+          `階段：<b style="color:#4ade80;">累積遊玩時間中</b><br>` +
           `已累計：${fmtDuration(overlordState.gamePlayMs)} ／ 目標 ${fmtDuration(playTarget)} (剩 ${fmtDuration(remainPlay)})`;
       }
-    };
-
-    // 獨立手動調整目前生效倍率（未啟用大主宰亦可直接使用）
-    D.getElementById('ol-live-dec').onclick = () => {
-      setGameSpeed(speedState.current - 0.25, false);
-      renderOverlordUI();
-    };
-    D.getElementById('ol-live-inc').onclick = () => {
-      setGameSpeed(speedState.current + 0.25, false);
-      renderOverlordUI();
-    };
-    D.getElementById('ol-live-reset').onclick = () => {
-      setGameSpeed(1.0, false);
-      renderOverlordUI();
     };
 
     const syncOverlordInputs = () => {
@@ -1747,31 +1570,6 @@
     olPlayMEl.onchange = syncOverlordInputs;
     olRestMEl.onchange = syncOverlordInputs;
 
-    D.getElementById('ol-spd-dec').onclick = () => {
-      cfg.overlordSpeed = clampSpeed(cfg.overlordSpeed - 0.25);
-      saveCfg();
-      if (cfg.overlordOn && overlordState.phase !== 'resting') {
-        setGameSpeed(cfg.overlordSpeed, false);
-      }
-      renderOverlordUI();
-    };
-    D.getElementById('ol-spd-inc').onclick = () => {
-      cfg.overlordSpeed = clampSpeed(cfg.overlordSpeed + 0.25);
-      saveCfg();
-      if (cfg.overlordOn && overlordState.phase !== 'resting') {
-        setGameSpeed(cfg.overlordSpeed, false);
-      }
-      renderOverlordUI();
-    };
-    D.getElementById('ol-spd-reset').onclick = () => {
-      cfg.overlordSpeed = 1.0;
-      saveCfg();
-      if (cfg.overlordOn) {
-        setGameSpeed(1.0, false);
-      }
-      renderOverlordUI();
-    };
-
     D.getElementById('ol-reset-timer').onclick = () => {
       overlordState.gamePlayMs = 0;
       overlordState.lastTickAt = Date.now();
@@ -1780,9 +1578,6 @@
       overlordState.phase = (cfg.overlordOn && cur?.state === 'select' && !cur?.camp) ? 'resting' : (cfg.overlordOn ? 'playing' : 'idle');
       if (overlordState.phase === 'resting') {
         overlordState.restStartAt = Date.now();
-        setGameSpeed(1.0, false);
-      } else if (cfg.overlordOn) {
-        setGameSpeed(cfg.overlordSpeed, false);
       }
       renderOverlordUI();
     };
@@ -1797,11 +1592,9 @@
         if (cur?.state === 'select' && !cur?.camp) {
           overlordState.phase = 'resting';
           overlordState.restStartAt = Date.now();
-          setGameSpeed(1.0, false);
         } else {
           overlordState.phase = 'playing';
           overlordState.restStartAt = null;
-          setGameSpeed(cfg.overlordSpeed, false);
         }
         if (!cfg.running) {
           btnEl.click();
@@ -1811,7 +1604,6 @@
         overlordState.gamePlayMs = 0;
         overlordState.lastTickAt = null;
         overlordState.restStartAt = null;
-        renderSpeedUI();
       }
       renderOverlordUI();
     };
@@ -1821,9 +1613,6 @@
       overlordState.lastTickAt = Date.now();
       if (overlordState.phase === 'resting') {
         overlordState.restStartAt = Date.now();
-        setGameSpeed(1.0, false);
-      } else {
-        setGameSpeed(cfg.overlordSpeed, false);
       }
     }
     renderOverlordUI();
@@ -1851,10 +1640,9 @@
     const getModeLabel = m => (m === 'ring' ? '環繞模式' : m === 'wave' ? '層波模式' : '定點模式');
 
     const renderShinraUI = () => {
-      const { linked, speed, intervalMs } = getPullIntervalMs();
-      const linkText = linked ? `${speed.toFixed(2)}x` : '1.00x(預設)';
+      const { intervalMs } = getPullIntervalMs();
       const actualText = shinraState.lastActualGapMs != null ? ` / 實測 ${shinraState.lastActualGapMs}ms` : '';
-      if (srLinkBadge) srLinkBadge.textContent = `${linkText} ・ ${intervalMs}ms${actualText}`;
+      if (srLinkBadge) srLinkBadge.textContent = `${intervalMs}ms${actualText}`;
 
       if (srToggleBtn) {
         srToggleBtn.textContent = cfg.shinraAuto ? '關閉神羅天征 (運行中)' : '開啟神羅天征';
@@ -1863,7 +1651,7 @@
       }
 
       if (srAnchorBtn) {
-        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '更新怪物定點座標' : (cfg.shinraMode === 'ring' ? '立即環繞吸怪' : '重整層波群組');
+        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '更新定點座標' : (cfg.shinraMode === 'ring' ? '立即環繞吸怪' : '重整層波群組');
       }
 
       srModeBtns.forEach(b => {
@@ -1878,7 +1666,7 @@
         if (cfg.shinraMode === 'anchor') {
           srStatusDesc.textContent = shinraState.anchor
             ? `【定點模式】已鎖定座標 (${shinraState.anchor.x.toFixed(0)}, ${shinraState.anchor.y.toFixed(0)})，距離角色右側 ${cfg.shinraAnchorDist}`
-            : `【定點模式】尚未鎖定座標（首次吸怪或按「更新怪物定點座標」將鎖定角色右側 ${cfg.shinraAnchorDist}）`;
+            : `【定點模式】尚未鎖定座標（首次吸怪或按「更新定點座標」將鎖定角色右側 ${cfg.shinraAnchorDist}）`;
         } else if (cfg.shinraMode === 'ring') {
           srStatusDesc.textContent = `【環繞模式】以角色為中心圍成圓圈（半徑距離 ${cfg.shinraRingRadius}，隨角色移動）`;
         } else {
@@ -1917,14 +1705,6 @@
       scheduleNextPull(imm);
       W.__acShinraTimer = shinraTimer;
     };
-
-    if (!W.__acShinraSpdHooked) {
-      W.__acShinraSpdHooked = true;
-      W.addEventListener('d2:speed-change', () => {
-        if (mPaneShinra.style.display !== 'none') renderShinraUI();
-        if (cfg.shinraAuto) wrapSchedule(false);
-      });
-    }
 
     srToggleBtn.onclick = () => {
       cfg.shinraAuto = !cfg.shinraAuto;
@@ -2207,7 +1987,7 @@
           '<label><input type="checkbox" class="d2-afx-chk" data-g="' + grp + '" data-s="' + item.stat + '" ' + (chk ? 'checked' : '') + '> ' +
           '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + label + ' <span style="color:#ffd700;font-size:12px;">(頂:' + item.max + ')</span></span></label>' +
           '<span style="color:#aaa;font-size:12px;margin:0 2px;flex-shrink:0;">>=</span>' +
-          '<input type="number" inputmode="numeric" class="d2-afx-val" data-g="' + grp + '" data-s="' + item.stat + '" value="' + val + '" style="width:54px;flex-shrink:0;color:#7fd;border-color:#555;"></div>';
+          '<input type="number" inputmode="numeric" class="d2-afx-val" data-g="' + grp + '" data-s="' + item.stat + '" value="' + val + '" style="width:52px;flex-shrink:0;color:#7fd;border-color:#555;"></div>';
       };
 
       const preHtml = data.prefix.map(x => mkRow(x, 'pre')).join('');
@@ -2531,7 +2311,6 @@
 
       if (!terrorRows.length) { setStatus('無可用關卡'); return; }
 
-      // 1. 優先進入打勾 (✓) 的特殊關卡
       const prioList = terrorRows
         .filter(c => !c.skipped && c.priority)
         .sort((a, b) => (b.tier - a.tier) || (a.offer - b.offer));
@@ -2542,7 +2321,6 @@
         return;
       }
 
-      // 2. 進入一般恐懼關卡（特殊關卡未勾選的皆視為跳過 ✗）
       const normalList = terrorRows
         .filter(c => !c.spKey && !c.skipped)
         .sort((a, b) => {
@@ -2571,7 +2349,6 @@
       try { cur.leaveCamp?.(); } catch (e) {}
       D.body.classList.add('no-run');
       try { cur.toMainMenu?.(); } catch (e) {}
-      setGameSpeed(1.0, false);
     };
 
     const enterCampFromMainMenu = async cur => {
@@ -2600,7 +2377,6 @@
           overlordState.phase = 'resting';
           overlordState.gamePlayMs = 0;
           overlordState.restStartAt = now;
-          setGameSpeed(1.0, false);
         }
         const restTarget = getRestTargetMs();
         const elapsed = now - (overlordState.restStartAt || now);
@@ -2619,7 +2395,6 @@
           overlordState.phase = 'playing';
           overlordState.gamePlayMs = 0;
           overlordState.restStartAt = null;
-          setGameSpeed(cfg.overlordSpeed, false);
           if (!cfg.running) {
             btnEl.click();
           }
@@ -2632,14 +2407,10 @@
         overlordState.phase = 'playing';
         overlordState.gamePlayMs = 0;
         overlordState.restStartAt = null;
-        setGameSpeed(cfg.overlordSpeed, false);
       }
 
       if (cur && (cur.state === 'playing' || isInCamp)) {
-        if (!speedState.isProtected && speedState.current !== cfg.overlordSpeed) {
-          setGameSpeed(cfg.overlordSpeed, false);
-        }
-        overlordState.gamePlayMs += dt * speedState.current;
+        overlordState.gamePlayMs += dt;
       }
 
       const playTarget = getPlayTargetMs();
@@ -2679,7 +2450,7 @@
           w.carry = w.__acOC;
         }
 
-        if (typeof w.loot === 'function' && w.loot.__acVer !== 7) {
+        if (typeof w.loot === 'function' && w.loot.__acVer !== 8) {
           const ol = w.__acOL || w.loot.bind(w);
           w.__acOL = ol;
           const hl = function (it) {
@@ -2693,7 +2464,7 @@
             if (W.__acMatchesFilter && W.__acMatchesFilter(it)) return 'pick';
             return 'sell';
           };
-          hl.__acVer = 7;
+          hl.__acVer = 8;
           hl.__acLootHooked = true;
           w.loot = hl;
         }
@@ -2751,7 +2522,7 @@
       try {
         const cur = G();
         applyLowPower();
-        dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 倍率:' + speedState.current.toFixed(2) + 'x';
+        dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-');
         if (cur && keyInfoEl) {
           const kc = getKeyCounts(cur);
           keyInfoEl.textContent = '鑰匙：恐懼 ' + kc.pk1 + ' | 憎恨 ' + kc.pk2 + ' | 毀滅 ' + kc.pk3;
