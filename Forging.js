@@ -941,4 +941,3 @@
     syncEssenceDisplay();
     refreshProgressAndMatchUI();
 })();
-```[cite: 1]
