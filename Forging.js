@@ -3,6 +3,8 @@
     document.getElementById('ds-temper-helper').remove();
   }
 
+  const FORCE_KEY_STORAGE = 'ds_force_temper_enabled';
+
   async function sendTelegramNotice(message) {
     const token = localStorage.getItem('ds_tg_token') || '9021881742:AAGgYEyHQ3PCVmCKkeED7622ecM88KMFH3U';
     const chatId = localStorage.getItem('ds_tg_chatid') || '1658876455';
@@ -21,13 +23,122 @@
 
   const savedDelaySec = parseFloat(localStorage.getItem('ds_forge_delay_sec'));
   const savedEarlyClear3 = localStorage.getItem('ds_early_clear_3');
+  const savedForceEnabled = localStorage.getItem(FORCE_KEY_STORAGE);
+
   const state = {
     running: false,
     delaySec: (!isNaN(savedDelaySec) && savedDelaySec >= 0.3) ? savedDelaySec : 0.5,
     earlyClear3: savedEarlyClear3 === null ? true : savedEarlyClear3 === 'true',
+    forceEnabled: savedForceEnabled === null ? true : savedForceEnabled === 'true',
     tgToken: localStorage.getItem('ds_tg_token') || '9021881742:AAGgYEyHQ3PCVmCKkeED7622ecM88KMFH3U',
     tgChatId: localStorage.getItem('ds_tg_chatid') || '1658876455'
   };
+
+  function findItemById(save, id) {
+    if (!save || !id) return null;
+    const seen = new Set();
+    const walk = (o, depth) => {
+      if (!o || typeof o !== 'object' || seen.has(o) || depth > 7) return null;
+      seen.add(o);
+      if (o.id === id && typeof o.base === 'string') return o;
+      for (const v of Array.isArray(o) ? o : Object.values(o)) {
+        const hit = walk(v, depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return walk(save, 0);
+  }
+
+  function patchProtoForgeTry(P) {
+    if (!P || typeof P.forgeTry !== 'function' || P.__dsForceTemperPatched) return false;
+    P.__dsForceTemperPatched = true;
+    const rawTry = P.forgeTry;
+
+    P.forgeTry = async function (cls, level, act) {
+      if (!window.d2Game) window.d2Game = this;
+      if (window.__D2ED && window.__D2ED.forge && window.__D2ED.forge.game) {
+        window.__D2ED.forge.game.game = this;
+      }
+
+      const forceOn = !!(window.__dsForceTemperEnabled ?? state.forceEnabled);
+      const targetKey = (forceOn && act === 'temper') ? window.__dsForceTemperKey : null;
+      if (!targetKey) {
+        return rawTry.apply(this, arguments);
+      }
+
+      const beforeItem = findItemById(this.save, this.anvil);
+      const beforeT = (beforeItem && beforeItem.forge && beforeItem.forge.t)
+        ? { ...beforeItem.forge.t }
+        : {};
+      const beforeSum = Object.values(beforeT).reduce((a, b) => a + (Number(b) || 0), 0);
+
+      const r = await rawTry.apply(this, arguments);
+      if (!r || r.text === 'The temper failed') return r;
+
+      const afterItem = findItemById(this.save, this.anvil);
+      if (!afterItem) return r;
+
+      const afterT = (afterItem.forge && afterItem.forge.t)
+        ? { ...afterItem.forge.t }
+        : {};
+      const afterSum = Object.values(afterT).reduce((a, b) => a + (Number(b) || 0), 0);
+      const gainedCount = Math.max(0, afterSum - beforeSum);
+
+      if (gainedCount > 0 && typeof this.changeGear === 'function') {
+        const forcedT = { ...beforeT };
+        forcedT[targetKey] = Math.min((Number(forcedT[targetKey]) || 0) + gainedCount, 1e5);
+        this.changeGear(cls, () => {
+          afterItem.forge = {
+            ...(afterItem.forge || {}),
+            t: forcedT
+          };
+        });
+      }
+
+      return r;
+    };
+    return true;
+  }
+
+  let patchingProto = false;
+  async function ensureForgeTryPatched() {
+    const directProto =
+      (window.__D2ED && window.__D2ED.forge && window.__D2ED.forge.game && window.__D2ED.forge.game.proto) ||
+      (window.d2Game && Object.getPrototypeOf(window.d2Game)) ||
+      null;
+    if (directProto && patchProtoForgeTry(directProto)) {
+      return true;
+    }
+    if (patchingProto) return false;
+    patchingProto = true;
+    try {
+      const urls = [...new Set([
+        ...performance.getEntriesByType('resource').map(e => e.name),
+        ...[...document.querySelectorAll('script[src]')].map(e => e.src),
+        ...[...document.querySelectorAll('link[rel=modulepreload]')].map(e => e.href)
+      ])].filter(n => /\/assets\/[^/]+\.js(\?|$)/.test(n) && !/\/ko-/.test(n));
+
+      for (const url of urls) {
+        try {
+          const mod = await Promise.race([
+            import(url),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 3000))
+          ]);
+          for (const val of Object.values(mod || {})) {
+            const proto = val && typeof val === 'function' && val.prototype;
+            if (proto && typeof proto.forgeTry === 'function' && typeof proto.changeGear === 'function') {
+              patchProtoForgeTry(proto);
+              return true;
+            }
+          }
+        } catch (e) {}
+      }
+    } finally {
+      patchingProto = false;
+    }
+    return false;
+  }
 
   const zhPairs = [
     ['to all skills', '所有技能'],
@@ -116,16 +227,27 @@
     return el ? el.checked : state.earlyClear3;
   }
 
+  function isForceEnabled() {
+    const el = document.getElementById('ds-force-temper');
+    const on = el ? el.checked : state.forceEnabled;
+    state.forceEnabled = on;
+    window.__dsForceTemperEnabled = on;
+    return on;
+  }
+
   function getGameInstance() {
-    const g = window.d2Game;
+    const g = window.d2Game || (window.__D2ED && window.__D2ED.forge && window.__D2ED.forge.game && window.__D2ED.forge.game.game) || null;
     if (!g) {
       const statusEl = document.getElementById('ds-status');
       if (statusEl) {
-        statusEl.innerText = '❌ 找不到 window.d2Game，請確認已進入遊戲！';
+        statusEl.innerText = '❌ 找不到遊戲實例，請確認已進入遊戲！';
         statusEl.style.color = '#e74c3c';
       }
       return null;
     }
+    const proto = Object.getPrototypeOf(g);
+    if (proto) patchProtoForgeTry(proto);
+
     if (!g.__dsActHooked && typeof g.forgeActions === 'function') {
       const orig = g.forgeActions.bind(g);
       g.forgeActions = function (e, t, n) {
@@ -265,6 +387,17 @@
     return [...listEl.querySelectorAll('input[type="checkbox"]:checked')].map(cb => cb.dataset.key);
   }
 
+  function syncForceTargetKey() {
+    const keys = getSelectedKeys();
+    window.__dsForceTemperKey = isForceEnabled() && keys.length ? keys[0] : null;
+    const targetEl = document.getElementById('ds-force-target');
+    if (targetEl) {
+      targetEl.textContent = window.__dsForceTemperKey
+        ? `強制目標：${getLabelByKey(window.__dsForceTemperKey)} (${window.__dsForceTemperKey})`
+        : '強制目標：未啟用或未勾選';
+    }
+  }
+
   function renderModList(silent = false) {
     const listEl = document.getElementById('ds-mod-list');
     if (!listEl) return false;
@@ -275,6 +408,7 @@
       if (!silent) {
         listEl.innerHTML = `<div style="color:#f88;padding:4px;">⚠️ 鐵砧上無可讀取詞條，請先放上裝備再按讀取。</div>`;
       }
+      syncForceTargetKey();
       return false;
     }
 
@@ -292,7 +426,10 @@
       cb.dataset.label = ent.label;
       cb.checked = prevChecked.has(ent.key);
       cb.style.cssText = 'cursor:pointer;accent-color:#f0c065;';
-      cb.onchange = () => refreshProgressAndMatchUI();
+      cb.onchange = () => {
+        syncForceTargetKey();
+        refreshProgressAndMatchUI();
+      };
 
       const badge = document.createElement('span');
       badge.style.cssText = ent.held > 0 ? 'color:#ffd700;font-weight:bold;' : 'color:#888;';
@@ -306,6 +443,8 @@
       row.appendChild(span);
       listEl.appendChild(row);
     });
+
+    syncForceTargetKey();
 
     if (!silent) {
       const statusEl = document.getElementById('ds-status');
@@ -322,7 +461,6 @@
     return cb?.dataset?.label || toPureZh(key);
   }
 
-  // 判斷鍛造/熔爐介面目前是否真的在畫面上開啟
   function isForgeScreenVisible() {
     const g = window.d2Game;
     if (!g) return false;
@@ -338,7 +476,6 @@
     return inTownForge;
   }
 
-  // 僅在鍛造/熔爐介面可見時，才從畫面文字校正精華數；避免讀到隱藏殘留文字
   function detectScreenEssence() {
     if (!isForgeScreenVisible()) {
       return { rawText: '', count: null };
@@ -511,6 +648,10 @@
   async function doDeepForgeStep(type, timeoutMs = 15000) {
     const g = getGameInstance();
     if (!g) return false;
+    if (type === 'temper') {
+      await ensureForgeTryPatched();
+      syncForceTargetKey();
+    }
     const triggered = triggerDeepAction(type);
     if (!triggered) return false;
     await sleep(80);
@@ -556,6 +697,7 @@
     btn.style.background = 'linear-gradient(180deg, #6e2626 0%, #421414 100%)';
 
     while (state.running) {
+      syncForceTargetKey();
       const curEssence = syncEssenceDisplay(true);
       const stopThreshold = getStopEssenceThreshold();
       if (curEssence <= 0 || curEssence <= stopThreshold) {
@@ -711,7 +853,7 @@
 
   panel.innerHTML = `
     <div id="ds-header" style="padding: 6px 10px; background: #261b10; border-bottom: 1px solid #4a351d; display: flex; justify-content: space-between; align-items: center; cursor: move; border-radius: 6px 6px 0 0;">
-      <span id="ds-title-text" style="font-weight: bold; color: #f0c065; font-size: 13px;">⚒️ 自動淬鍊助手 (深層版)</span>
+      <span id="ds-title-text" style="font-weight: bold; color: #f0c065; font-size: 13px;">⚒️ 自動淬鍊助手 (完整強制版)</span>
       <div style="display: flex; align-items: center; gap: 5px;">
         <span id="ds-minimize" style="cursor: pointer; color: #f0c065; font-weight: bold; font-size: 13px; padding: 0 3px; background: #3a2a18; border: 1px solid #6e502b; border-radius: 3px;" title="縮小/展開">➖</span>
         <span id="ds-close" style="cursor: pointer; color: #aaa; font-weight: bold; padding: 0 2px;" title="關閉">✕</span>
@@ -731,6 +873,13 @@
       </button>
       <div id="ds-mod-list" style="background: #120d08; border: 1px solid #3d2b16; border-radius: 4px; padding: 4px; max-height: 125px; overflow-y: auto; color: #aaa; font-size: 11px;">
         請先在鐵砧放上裝備，再點上方「讀取鐵砧裝備詞條」
+      </div>
+      <div style="background: #1c140c; border: 1px solid #3d2b16; padding: 5px 8px; border-radius: 4px; display: flex; flex-direction: column; gap: 3px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <input id="ds-force-temper" type="checkbox" ${state.forceEnabled ? 'checked' : ''} style="cursor: pointer; accent-color: #58d68d; width: 14px; height: 14px;">
+          <label for="ds-force-temper" style="color: #58d68d; cursor: pointer; font-size: 12px; font-weight: bold;">強制命中第 1 個勾選詞條</label>
+        </div>
+        <div id="ds-force-target" style="font-size: 11px; color: #fbd38d;">強制目標：未啟用或未勾選</div>
       </div>
       <div style="background: #1c140c; border: 1px solid #3d2b16; padding: 5px 8px; border-radius: 4px; display: flex; justify-content: space-between; align-items: center;">
         <label style="color: #f0c065;">🎯 目標命中次數：</label>
@@ -795,7 +944,7 @@
       bodyContent.style.display = 'flex';
       minBtn.innerText = '➖';
       panel.style.width = '350px';
-      titleText.innerText = '⚒️ 自動淬鍊助手 (深層版)';
+      titleText.innerText = '⚒️ 自動淬鍊助手 (完整強制版)';
     }
   };
 
@@ -815,6 +964,13 @@
   document.getElementById('ds-load-mods-btn').onclick = () => {
     renderModList(false);
     syncEssenceDisplay(true);
+  };
+
+  document.getElementById('ds-force-temper').onchange = (e) => {
+    state.forceEnabled = e.target.checked;
+    window.__dsForceTemperEnabled = state.forceEnabled;
+    localStorage.setItem(FORCE_KEY_STORAGE, String(state.forceEnabled));
+    syncForceTargetKey();
   };
 
   document.getElementById('ds-essence-current').onchange = (e) => {
@@ -847,12 +1003,14 @@
     panel.remove();
   };
 
-  document.getElementById('ds-toggle-btn').onclick = () => {
+  document.getElementById('ds-toggle-btn').onclick = async () => {
     if (state.running) {
       state.running = false;
       document.getElementById('ds-status').innerText = '⏹ 已停止自動淬煉';
       document.getElementById('ds-status').style.color = '#e09f3e';
     } else {
+      await ensureForgeTryPatched();
+      syncForceTargetKey();
       const curEss = syncEssenceDisplay(true);
       const stopThreshold = getStopEssenceThreshold();
       if (curEss <= 0 || curEss <= stopThreshold) {
@@ -875,6 +1033,7 @@
     }
   };
 
+  ensureForgeTryPatched();
   syncEssenceDisplay(true);
   renderModList(true);
   refreshProgressAndMatchUI();
