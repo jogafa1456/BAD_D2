@@ -7,7 +7,7 @@
 
   async function sendTelegramNotice(message) {
     const token = localStorage.getItem('ds_tg_token') || '9021881742:AAGgYEyHQ3PCVmCKkeED7622ecM88KMFH3U';
-    const chatId = localStorage.getItem('ds_tg_chatid') || '1658876455';
+    const chatId = localStorage.getItem('ds_tg_chatid') || '';
     if (!token || !chatId) return;
     try {
       await fetch(`https://api.telegram.org/bot${token}/sendMessage?chat_id=${chatId}&text=${encodeURIComponent(message)}`);
