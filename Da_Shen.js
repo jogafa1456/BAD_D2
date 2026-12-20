@@ -1,12 +1,13 @@
-void (function D2MOD_V13_LITE() {
-if (window.__D2MOD_V13_LOADED) return;
-window.__D2MOD_V13_LOADED = true;
+void (function D2MOD_V14_LITE() {
+if (window.__D2MOD_V14_LOADED) return;
+window.__D2MOD_V14_LOADED = true;
 
-const D2ZH_VERSION = 'V13大神精簡版';
+const D2ZH_VERSION = 'V14大神精簡版';
 window.__D2ZH_VERSION = D2ZH_VERSION;
 const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/dictionary.js';
 const D2ED_TOWER_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Auto.js';
 const D2ED_FORGING_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Forging.js';
+const D2ED_GAMBLE_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/du_bo.js';
 const UI_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';
 
 const D2ED = {
@@ -1468,12 +1469,12 @@ search.focus();
 }
 function d2ecConfirm() {
 const card = D2ED.panel && D2ED.panel.querySelector('.d2ed-card');
-if (!card || card.querySelector('.d2ed-modal')) return;
-const modal = d2edEl('div', { class: 'd2ed-modal' });
+if (!card || card.querySelector('.d2ec-modal')) return;
+const modal = d2edEl('div', { class: 'd2ec-modal' });
 const close = () => modal.remove();
-modal.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '裝備創造提醒' },
+modal.append(d2edEl('div', { class: 'd2ec-modal-box', role: 'alertdialog', 'aria-label': '裝備創造提醒' },
 d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '請小心使用此功能，會影響遊戲終局體驗。'),
-d2edEl('div', { class: 'd2ed-row' },
+d2edEl('div', { class: 'd2ec-row' },
 d2edEl('button', { type: 'button', class: 'd2ec-main', onclick: () => { close(); d2ecShow(); } }, '確定'),
 d2edEl('button', { type: 'button', onclick: close }, '取消'))));
 card.append(modal);
@@ -1701,6 +1702,130 @@ d2edToast('已關閉淬鍊助手並完全結束');
 return d2edEl('section', { class: 'd2ed-sec' },
 d2edEl('h3', {}, '淬鍊助手'),
 d2edEl('p', { class: 'd2ed-note' }, '按下開啟後從遠端載入並彈出淬鍊助手視窗；按下關閉會完全結束淬鍊助手並關閉視窗。'),
+d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
+d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '開啟'),
+d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
+d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? '啟動中' : '已關閉'}`)));
+}
+
+/* ================= 遠端模組接入：賭博助手（du_bo.js） ================= */
+function d2edGambleInstall() {
+if (window.__D2_GAMBLE_HELPER__) return window.__D2_GAMBLE_HELPER__;
+
+let windowOpen = false;
+let cachedCode = '';
+
+function syncPanelButtons() {
+if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
+}
+
+function findGamblePanels() {
+const all = [...document.querySelectorAll('div, section, aside')];
+return all.filter(el => {
+if (el.id === 'd2ed-overlay' || el.id === 'd2ec-overlay' || el.id === 'd2-speed-panel') return false;
+if (el.closest('#d2ed-overlay') || el.closest('#d2ec-overlay')) return false;
+const idStr = String(el.id || '').toLowerCase();
+const clsStr = typeof el.className === 'string' ? el.className.toLowerCase() : '';
+if (idStr.includes('gamble') || idStr.includes('dubo') || idStr.includes('du_bo') || clsStr.includes('gamble') || clsStr.includes('dubo')) {
+return el.getBoundingClientRect().width > 100 && el.getBoundingClientRect().height > 60;
+}
+const txt = (el.textContent || '').trim();
+return (txt.includes('賭博助手') || txt.includes('自動賭博') || txt.includes('開始賭博')) && el.getBoundingClientRect().width > 120 && el.getBoundingClientRect().height > 80;
+});
+}
+
+function stopRunningGamble() {
+try {
+if (window.__D2_GAMBLE_STOP__ && typeof window.__D2_GAMBLE_STOP__ === 'function') {
+window.__D2_GAMBLE_STOP__();
+}
+if (window.__D2_DU_BO_STOP__ && typeof window.__D2_DU_BO_STOP__ === 'function') {
+window.__D2_DU_BO_STOP__();
+}
+} catch (_) {}
+const panels = findGamblePanels();
+for (const p of panels) {
+const btns = [...p.querySelectorAll('button')];
+const stopBtn = btns.find(b => /停止|暫停|結束|關閉/.test((b.textContent || '').trim()));
+if (stopBtn) {
+try { stopBtn.click(); } catch (_) {}
+}
+}
+}
+
+function destroyGambleWindows() {
+stopRunningGamble();
+const panels = findGamblePanels();
+for (const p of panels) {
+try { p.remove(); } catch (_) {}
+}
+try {
+window.__D2_GAMBLE_LOADED__ = false;
+window.__D2_DU_BO_LOADED__ = false;
+window.__D2_GAMBLE_HELPER_LOADED__ = false;
+} catch (_) {}
+windowOpen = false;
+}
+
+async function fetchAndRunGambleScript() {
+const cleanUrl = String(D2ED_GAMBLE_MOD_URL || '').trim();
+if (!/^https?:\/\//i.test(cleanUrl)) return false;
+const target = `${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+const res = await fetch(target, { cache: 'no-store' });
+if (!res.ok) throw new Error('HTTP ' + res.status);
+cachedCode = await res.text();
+eval(cachedCode);
+return true;
+}
+
+async function openWindow() {
+destroyGambleWindows();
+try {
+await fetchAndRunGambleScript();
+windowOpen = true;
+console.log('[大神系統] 賭博助手模組 已載入');
+} catch (err) {
+windowOpen = false;
+console.warn('[大神系統] 賭博助手模組 載入失敗：', err);
+}
+syncPanelButtons();
+return api;
+}
+
+function closeAndStop() {
+destroyGambleWindows();
+syncPanelButtons();
+}
+
+const api = {
+isOpen() {
+return windowOpen && findGamblePanels().length > 0;
+},
+isActive() {
+return windowOpen || findGamblePanels().length > 0;
+},
+openWindow,
+closeAndStop
+};
+
+window.__D2_GAMBLE_HELPER__ = api;
+return api;
+}
+
+function d2edGambleSection() {
+const gambleHelper = d2edGambleInstall();
+const active = gambleHelper.isActive();
+const launch = async () => {
+await gambleHelper.openWindow();
+d2edToast('已開啟賭博助手視窗');
+};
+const closeStop = () => {
+gambleHelper.closeAndStop();
+d2edToast('已關閉賭博助手並完全結束');
+};
+return d2edEl('section', { class: 'd2ed-sec' },
+d2edEl('h3', {}, '賭博助手'),
+d2edEl('p', { class: 'd2ed-note' }, '按下開啟後從遠端載入並彈出賭博助手視窗；按下關閉會完全結束賭博助手並關閉視窗。'),
 d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
 d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '開啟'),
 d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
@@ -2252,6 +2377,7 @@ return v;
 
 D2ED.mod.registerSection(d2edTowerSection);
 D2ED.mod.registerSection(d2edForgingSection);
+D2ED.mod.registerSection(d2edGambleSection);
 D2ED.mod.registerSection(d2edSpeedSection);
 if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
 D2ED.forge = { game: D2GAME, show: d2ieShow, entries: d2ieEntries, select: d2ieSelect, lines: d2ieAnvilLines };
