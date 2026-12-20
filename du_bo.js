@@ -37,7 +37,7 @@
 
   panel.innerHTML = `
     <div id="gh-header" style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #5c472c;padding-bottom:6px;margin-bottom:10px;cursor:move;">
-      <strong style="color:#f0c060;font-size:14px;">🎲 賭博助手 v4.9 (座標點擊＋全技能)</strong>
+      <strong style="color:#f0c060;font-size:14px;">🎲 賭博助手 v4.9 (座標點擊＋全技能/抗性)</strong>
       <button id="gh-close" style="background:#7a1c1c;color:#fff;border:1px solid #a33;border-radius:3px;cursor:pointer;padding:1px 7px;">✕</button>
     </div>
 
@@ -69,15 +69,16 @@
       <div style="color:#b8a07e;margin-bottom:4px;">🎯 指定單一磁條：</div>
       <select id="gh-mod-select" style="width:100%;box-sizing:border-box;background:#0d0c0a;color:#fff;border:1px solid #5c472c;padding:5px;border-radius:3px;cursor:pointer;">
         <option value="all_skills">🌟 全技能（只要偵測到任何技能就算）</option>
+        <option value="all_resists">🛡️ 全抗性（只要偵測到任何抗性就算）</option>
         <option value="classskills0">👑 亞馬遜技能等級 (classskills0)</option>
         <option value="skilltab0">🏹 弓技能 (skilltab0)</option>
         <option value="skilltab2">⚡ 標槍技能 (skilltab2)</option>
       </select>
       <div style="display:flex;align-items:center;gap:6px;margin-top:6px;background:#14120f;border:1px solid #3d3020;padding:6px;border-radius:3px;">
         <label style="display:flex;align-items:center;gap:4px;color:#e6d5b8;font-size:12px;cursor:pointer;white-space:nowrap;">
-          <input type="checkbox" id="gh-use-min-lv"> 自訂最低等級：
+          <input type="checkbox" id="gh-use-min-lv"> <span id="gh-min-label">自訂最低等級：</span>
         </label>
-        <input type="number" id="gh-min-skill-lv" value="1" min="1" max="20" step="1"
+        <input type="number" id="gh-min-skill-lv" value="1" min="1" max="100" step="1"
           style="width:64px;background:#0d0c0a;color:#fff;border:1px solid #5c472c;padding:3px 6px;border-radius:3px;">
         <span style="color:#b8a07e;font-size:11px;white-space:nowrap;">以上保留</span>
       </div>
@@ -132,13 +133,16 @@
   const slotCoordEl = document.getElementById('gh-slot-coord');
   const modSelectEl = document.getElementById('gh-mod-select');
   const useMinLvEl = document.getElementById('gh-use-min-lv');
+  const minLabelEl = document.getElementById('gh-min-label');
   const minSkillLvEl = document.getElementById('gh-min-skill-lv');
 
   const syncMinLvInput = () => {
     minSkillLvEl.disabled = !useMinLvEl.checked;
     minSkillLvEl.style.opacity = useMinLvEl.checked ? '1' : '0.5';
+    minLabelEl.textContent = modSelectEl.value === 'all_resists' ? '自訂最低抗性：' : '自訂最低等級：';
   };
   useMinLvEl.addEventListener('change', syncMinLvInput);
+  modSelectEl.addEventListener('change', syncMinLvInput);
   syncMinLvInput();
 
   const setStatus = (msg, color = '#e6d5b8') => {
@@ -229,6 +233,22 @@
     return list;
   };
 
+  function getModValue(m) {
+    const raw = m?.value ?? m?.val ?? m?.amount ?? 0;
+    const num = Number(raw);
+    return Number.isFinite(num) ? num : 0;
+  }
+
+  function isResistMod(m) {
+    const stat = String(m?.stat || m?.key || m?.code || m?.name || '').toLowerCase();
+    const desc = String(m?.desc || m?.label || m?.text || '').toLowerCase();
+    const byStat =
+      /resist|resall|allres|fireres|coldres|lightres|lightningres|poisonres/.test(stat);
+    const byDesc =
+      /抗性|全抗|火抗|冰抗|電抗|毒抗|resist/.test(desc);
+    return byStat || byDesc;
+  }
+
   function checkModMatch(modsArray, selectedMod, useMinLv, minSkillLevel) {
     if (!Array.isArray(modsArray) || !modsArray.length) return false;
 
@@ -241,8 +261,36 @@
           /技能|skill/.test(desc);
         if (!isAnySkill) return false;
         if (!useMinLv) return true;
-        return Number(m?.value ?? m?.val ?? 0) >= minSkillLevel;
+        return getModValue(m) >= minSkillLevel;
       });
+    }
+
+    if (selectedMod === 'all_resists') {
+      const matched = modsArray.some(m => {
+        if (!isResistMod(m)) return false;
+        if (!useMinLv) return getModValue(m) > 0 || true;
+        return getModValue(m) >= minSkillLevel;
+      });
+      if (matched) return true;
+
+      // 備援：若四抗分開存且皆 > 0，視為具備全抗
+      const pickMax = (re) => {
+        let best = 0;
+        for (const m of modsArray) {
+          const s = String(m?.stat || m?.key || m?.code || '').toLowerCase();
+          if (re.test(s)) best = Math.max(best, getModValue(m));
+        }
+        return best;
+      };
+      const f = pickMax(/fireresist|fire_resist/);
+      const c = pickMax(/coldresist|cold_resist/);
+      const l = pickMax(/lightresist|lightningresist|light_resist|lightning_resist/);
+      const p = pickMax(/poisonresist|poison_resist/);
+      if (f > 0 && c > 0 && l > 0 && p > 0) {
+        if (!useMinLv) return true;
+        return Math.min(f, c, l, p) >= minSkillLevel;
+      }
+      return false;
     }
 
     const targetStat = selectedMod.trim().toLowerCase();
@@ -250,7 +298,7 @@
       const statMatch = String(m?.stat || '').toLowerCase() === targetStat;
       if (!statMatch) return false;
       if (!useMinLv) return true;
-      return Number(m?.value ?? m?.val ?? 0) >= minSkillLevel;
+      return getModValue(m) >= minSkillLevel;
     });
   }
 
@@ -319,7 +367,8 @@
       const useMinLv = useMinLvEl.checked;
       const minSkillLevel = Number(minSkillLvEl.value) || 1;
 
-      const isRarityMatch = targetRarities.includes(newItem.rarity);
+      const itemRarity = String(newItem.rarity || '').toLowerCase();
+      const isRarityMatch = targetRarities.includes(itemRarity);
       const modsArray = Array.isArray(newItem.mods) ? newItem.mods : [];
       const isModMatch = checkModMatch(modsArray, selectedMod, useMinLv, minSkillLevel);
 
@@ -327,7 +376,7 @@
         hitCount++;
         hitsEl.textContent = hitCount;
         playBeep();
-        setStatus(`✨ 命中保留！[${String(newItem.rarity || '').toUpperCase()}] ${newItem.name || newItem.base}`, '#00ff88');
+        setStatus(`✨ 命中保留！[${itemRarity.toUpperCase()}] ${newItem.name || newItem.base}`, '#00ff88');
         timer = setTimeout(step, delay);
         return;
       }
