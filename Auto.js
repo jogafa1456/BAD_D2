@@ -2,7 +2,6 @@
   try {
     const W = window, D = document;
     const AC_VER = '20261221.09';
-    const AC_RAW_URL = 'https://gist.githubusercontent.com/pacinowei/6693c8edf120d8a25941cdd285b08eac/raw';
     const getMount = () => D.fullscreenElement || D.body || D.documentElement;
 
     const old = D.getElementById('ac-wrap');
@@ -1132,7 +1131,7 @@
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">:: V9爬塔助手 <span id="ac-ver-tag" data-nodrag="1" style="font-size:0.74em;color:#9fd3ff;font-weight:normal;cursor:pointer;" title="點擊檢查最新版本">v' + AC_VER + '</span></span>' +
+      '<div id="ac-drag"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">:: V9爬塔助手 <span style="font-size:0.74em;color:#9fd3ff;font-weight:normal;">v' + AC_VER + '</span></span>' +
       '<span style="display:flex;gap:4px;flex-shrink:0;">' +
       '<span id="ac-font-dec" class="ac-tb" data-nodrag="1" style="color:#ffd700;" title="縮小視窗文字">A-</span>' +
       '<span id="ac-font-inc" class="ac-tb" data-nodrag="1" style="color:#ffd700;" title="放大視窗文字">A+</span>' +
@@ -1141,9 +1140,6 @@
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:0.84em;color:#bbb;margin-bottom:6px;font-family:monospace;flex-wrap:wrap;">' +
       '<span id="ac-debug">連線:' + (g ? '正常' : '尋找中') + ' | 狀態:' + (g ? g.state : '-') + '</span>' +
       '<span id="ac-state" style="color:#7fd8be;font-weight:bold;">待命</span></div>' +
-      '<div id="ac-upd-bar" style="display:none;background:#3a2210;border:1px solid #d97706;border-radius:5px;padding:5px 7px;margin-bottom:6px;font-size:0.84em;color:#ffd700;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;">' +
-      '<span id="ac-upd-msg"></span>' +
-      '<button id="ac-upd-go" style="padding:3px 8px;background:#b45309;color:#fff;border:1px solid #f59e0b;font-weight:bold;flex-shrink:0;">立即更新</button></div>' +
       '<div style="display:flex;gap:3px;margin-bottom:7px;">' +
       '<button id="ac-mtab-bot" class="ac-tab on">自動爬層</button>' +
       '<button id="ac-mtab-loot" class="ac-tab">詞綴過濾</button>' +
@@ -2614,14 +2610,13 @@
     };
 
     const initAt = Date.now();
-    let checkVerFn = null;
 
     W.__acTryResume = () => {
       try {
         const cur = G();
         if (cur) autoResume(cur);
-        if (Date.now() - initAt > 1500 && wrap.style.display !== 'none' && checkVerFn) {
-          checkVerFn(false);
+        if (Date.now() - initAt > 1500 && wrap.style.display !== 'none') {
+          W.__acClamp?.();
         }
       } catch (e) {}
     };
@@ -3207,94 +3202,10 @@
       } catch (e) { busy = false; }
     }, 650);
 
-    const verTagEl = D.getElementById('ac-ver-tag');
-    const updBarEl = D.getElementById('ac-upd-bar');
-    const updMsgEl = D.getElementById('ac-upd-msg');
-    const updGoEl = D.getElementById('ac-upd-go');
-    let lastVerCheckAt = 0;
-    let verChecking = false;
-    let pendingUpdCode = '';
-
-    const cmpVer = (a, b) => {
-      const pa = String(a || '').split('.').map(n => parseInt(n, 10) || 0);
-      const pb = String(b || '').split('.').map(n => parseInt(n, 10) || 0);
-      const len = Math.max(pa.length, pb.length);
-      for (let i = 0; i < len; i++) {
-        const diff = (pa[i] || 0) - (pb[i] || 0);
-        if (diff !== 0) return diff;
-      }
-      return 0;
-    };
-
-    const applyRemoteUpdate = code => {
-      if (!code) return;
-      try {
-        const fn = new Function(code.replace(/^javascript:/i, ''));
-        try { localStorage.setItem('ac_core_v1', code); } catch (e) {}
-        if (cfg.running) toggleAutoBot();
-        if (craftRunning) W.__acCraftStop?.();
-        if (W.__acShinraTimer) { clearTimeout(W.__acShinraTimer); W.__acShinraTimer = null; }
-        ['__acKiteTimer', '__acMagTimer', '__d2safeLoop', '__acLootLoop', '__acTimer', '__acVerPoller'].forEach(k => {
-          if (W[k]) { clearInterval(W[k]); W[k] = null; }
-        });
-        D.getElementById('ac-lowpower-css')?.remove();
-        D.getElementById('ac-wrap')?.remove();
-        fn();
-      } catch (e) {
-        alert('更新失敗，請重新整理網頁後再點擊書籤：' + (e && e.message ? e.message : e));
-      }
-    };
-
-    if (updGoEl) updGoEl.onclick = () => applyRemoteUpdate(pendingUpdCode);
-
-    const checkVer = async (force = false) => {
-      const now = Date.now();
-      if (verChecking || (!force && now - lastVerCheckAt < 300000)) return;
-      verChecking = true;
-      lastVerCheckAt = now;
-      try {
-        const res = await fetch(AC_RAW_URL + '?t=' + now, { cache: 'no-store' });
-        if (!res.ok) throw 0;
-        const txt = await res.text();
-        const m = txt.match(/AC_VER\s*=\s*['"]([^'"]+)['"]/);
-        const rVer = m ? m[1] : '';
-        if (rVer && cmpVer(rVer, AC_VER) > 0) {
-          pendingUpdCode = txt;
-          if (updMsgEl) updMsgEl.textContent = '發現新版 v' + rVer + ' (目前 v' + AC_VER + ')，請更新！';
-          if (updBarEl) updBarEl.style.display = 'flex';
-          if (verTagEl) {
-            verTagEl.textContent = 'v' + AC_VER + ' (有新版)';
-            verTagEl.style.color = '#ff8a8a';
-          }
-          setStatus('發現新版 v' + rVer);
-          if (box.style.display !== 'none') centerPanel();
-          if (W.__acUpdAlerted !== rVer) {
-            W.__acUpdAlerted = rVer;
-            alert('爬塔助手已有新版本 v' + rVer + '（目前 v' + AC_VER + '），請點擊面板上方「立即更新」或重新整理網頁重開書籤！');
-          }
-        } else if (force) {
-          setStatus('目前已是最新版 v' + AC_VER);
-        }
-      } catch (e) {
-        if (force) setStatus('版本檢查失敗，請確認網路');
-      } finally {
-        verChecking = false;
-      }
-    };
-
-    checkVerFn = checkVer;
-    if (verTagEl) verTagEl.onclick = () => checkVer(true);
-
-    W.__acVerPoller = setInterval(() => {
-      if (!D.getElementById('ac-wrap')) { clearInterval(W.__acVerPoller); W.__acVerPoller = null; return; }
-      checkVer(false);
-    }, 600000);
-
     syncRunUi(cfg.running);
     applyUiStyle();
     updSt();
     setTimeout(() => W.__acTryResume?.(), 180);
-    setTimeout(() => checkVer(false), 1500);
   } catch (err) {
     alert('書籤錯誤: ' + (err && err.message ? err.message : err));
   }
