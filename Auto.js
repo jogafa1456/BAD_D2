@@ -1,7 +1,6 @@
 (() => {
   try {
     const W = window, D = document;
-    const AC_VER = '20261221.09';
     const getMount = () => D.fullscreenElement || D.body || D.documentElement;
 
     const old = D.getElementById('ac-wrap');
@@ -14,6 +13,8 @@
       return;
     }
     D.getElementById('d2safe-wrap')?.remove();
+    D.getElementById('d2-speed-panel')?.remove();
+    ['d2-shinra-mode-btn', 'd2-shinra-anchor-btn', 'd2-shinra-tensei-btn'].forEach(id => D.getElementById(id)?.remove());
 
     const skip = new Set([
       'window', 'document', 'self', 'top', 'parent', 'frames', 'location', 'navigator',
@@ -75,9 +76,6 @@
             W.__acLiveWorld = key;
             W.__acLiveWorldAt = Date.now();
           }
-          if (key && typeof key === 'object' && Array.isArray(key.enemies) && key.player) {
-            W.__acShinraWorld = key;
-          }
         } catch (e) {}
         return res;
       };
@@ -109,14 +107,63 @@
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v8') ||
+        localStorage.getItem('ac_cfg_v7_1') ||
+        localStorage.getItem('ac_cfg_v7') ||
+        localStorage.getItem('ac_cfg_v6') ||
+        localStorage.getItem('ac_cfg_v5') ||
         localStorage.getItem('ac_cfg_v2') ||
         'null'
       );
     } catch (e) {}
 
-    const legacyPos = (saved && saved.pos && typeof saved.pos === 'object') ? saved.pos : null;
-    const savedFabPos = (saved && saved.fabPos && typeof saved.fabPos === 'object') ? saved.fabPos : legacyPos;
     const savedCraft = (saved && saved.craft && typeof saved.craft === 'object') ? saved.craft : {};
+
+    const normGroup = grp => {
+      if (!grp || typeof grp !== 'object' || !slotMeta[grp.slot]) return null;
+      const rules = Array.isArray(grp.rules)
+        ? grp.rules
+            .filter(r => r && r.stat)
+            .map(r => ({ stat: String(r.stat), min: Math.max(1, Number(r.min) || 1) }))
+        : [];
+      if (!rules.length) return null;
+      const match = ['all', 'any', '2', '3'].includes(grp.match) ? grp.match : 'all';
+      return {
+        slot: grp.slot,
+        cls: String(grp.cls || 'barbarian'),
+        match,
+        rules,
+        maxMods: Math.max(0, parseInt(grp.maxMods, 10) || 0),
+        pureOnly: Boolean(grp.pureOnly)
+      };
+    };
+
+    let initGroups = Array.isArray(saved?.filterGroups)
+      ? saved.filterGroups.map(normGroup).filter(Boolean).slice(0, 20)
+      : [];
+
+    if (!Array.isArray(saved?.filterGroups) && saved?.builder) {
+      const legacyRules = [
+        ...Object.entries(saved.builder.pre || {}),
+        ...Object.entries(saved.builder.suf || {})
+      ].map(([stat, min]) => ({ stat, min: Math.max(1, Number(min) || 1) }));
+      if (legacyRules.length && slotMeta[saved.builder.slot]) {
+        initGroups = [{
+          slot: saved.builder.slot,
+          cls: String(saved.builder.cls || 'barbarian'),
+          match: ['all', 'any', '2', '3'].includes(saved.builder.match) ? saved.builder.match : 'all',
+          rules: legacyRules,
+          maxMods: 0,
+          pureOnly: false
+        }];
+      }
+    }
+
+    const rawFabPos = (saved?.fabPos && typeof saved.fabPos.left === 'number' && typeof saved.fabPos.top === 'number')
+      ? saved.fabPos
+      : (saved?.pos && typeof saved.pos.left === 'number' && typeof saved.pos.top === 'number')
+        ? saved.pos
+        : { left: 12, top: 12 };
 
     let legacyShinraAuto = false;
     let legacyShinraMode = 'wave';
@@ -126,32 +173,60 @@
       if (lm === 'anchor' || lm === 'ring' || lm === 'wave') legacyShinraMode = lm;
     } catch (e) {}
 
-    const clampScale = v => {
-      const n = Number(v);
-      if (!isFinite(n) || n <= 0) return 1;
-      return Math.max(0.8, Math.min(1.4, Math.round(n * 10) / 10));
+    const rawScale = Number(saved?.scale);
+    const initScale = Number.isFinite(rawScale) ? Math.max(0.75, Math.min(1.35, +rawScale.toFixed(2))) : 1;
+
+    const defCfg = {
+      running: false,
+      lowPower: true,
+      antiPause: true,
+      autoChest: true,
+      pickKeysOrgans: true,
+      pickCodex: true,
+      keepEthereal: false,
+      balanceKeys: true,
+      autoOrgan: false,
+      autoTristram: false,
+      stopOnFullInv: false,
+      mode: 'highest',
+      replayFloor: 4,
+      scale: 1,
+      dim: false,
+      fabPos: { left: 12, top: 12 },
+      lootOn: true,
+      gearMode: 'all',
+      nameKws: [],
+      filterGroups: [],
+      shinraAuto: false,
+      shinraMode: 'wave',
+      shinraAnchorDist: 200,
+      shinraRingRadius: 200,
+      shinraWaveBatch: 15
     };
 
     const cfg = {
+      ...defCfg,
+      ...(saved && typeof saved === 'object' ? saved : {}),
       running: false,
       lowPower: saved?.lowPower !== undefined ? Boolean(saved.lowPower) : true,
       antiPause: saved?.antiPause !== undefined ? Boolean(saved.antiPause) : true,
       autoChest: saved?.autoChest !== undefined ? Boolean(saved.autoChest) : true,
       pickKeysOrgans: saved?.pickKeysOrgans !== undefined ? Boolean(saved.pickKeysOrgans) : true,
-      pickCodex: true,
+      pickCodex: saved?.pickCodex !== undefined ? Boolean(saved.pickCodex) : true,
       keepEthereal: Boolean(saved?.keepEthereal),
       balanceKeys: saved?.balanceKeys !== undefined ? Boolean(saved.balanceKeys) : true,
       autoOrgan: saved?.autoOrgan !== undefined ? Boolean(saved.autoOrgan) : Boolean(saved?.autoUber),
       autoTristram: Boolean(saved?.autoTristram),
+      stopOnFullInv: Boolean(saved?.stopOnFullInv),
       mode: saved?.mode === 'replay' ? 'replay' : 'highest',
-      replayFloor: Math.max(1, parseInt(saved?.replayFloor, 10) || 1),
+      replayFloor: Math.max(1, parseInt(saved?.replayFloor, 10) || 4),
+      scale: initScale,
       dim: Boolean(saved?.dim),
-      fontScale: clampScale(saved?.fontScale ?? 1),
-      fabPos: savedFabPos ? { left: Number(savedFabPos.left) || 12, top: Number(savedFabPos.top) || 12 } : { left: 12, top: 12 },
+      fabPos: { left: Number(rawFabPos.left) || 12, top: Number(rawFabPos.top) || 12 },
       lootOn: saved?.lootOn !== undefined ? Boolean(saved.lootOn) : true,
-      gearMode: saved?.gearMode === 'filter' ? 'filter' : 'all',
-      nameKws: Array.isArray(saved?.nameKws) ? saved.nameKws.slice(0, 20) : [],
-      filterGroups: Array.isArray(saved?.filterGroups) ? saved.filterGroups.slice(0, 20) : [],
+      gearMode: ['all', 'usr', 'filter'].includes(saved?.gearMode) ? saved.gearMode : 'all',
+      nameKws: Array.isArray(saved?.nameKws) ? saved.nameKws.slice(0, 20).map(s => String(s).trim()).filter(Boolean) : [],
+      filterGroups: initGroups,
       shinraAuto: typeof saved?.shinraAuto === 'boolean' ? saved.shinraAuto : legacyShinraAuto,
       shinraMode: ['anchor', 'ring', 'wave'].includes(saved?.shinraMode) ? saved.shinraMode : legacyShinraMode,
       shinraAnchorDist: Math.max(0, Math.round((Number(saved?.shinraAnchorDist ?? 200) || 0) / 50) * 50),
@@ -162,16 +237,13 @@
         slot: String(savedCraft.slot || 'body'),
         bases: Array.isArray(savedCraft.bases) ? savedCraft.bases.slice(0, 40) : [],
         wanted: (savedCraft.wanted && typeof savedCraft.wanted === 'object') ? savedCraft.wanted : {},
-        banHandicaps: Array.isArray(savedCraft.banHandicaps) ? savedCraft.banHandicaps : ['noBelt', 'smiths'],
-        baseRerollMax: Math.max(0, Math.min(20, parseInt(savedCraft.baseRerollMax, 10) || 0)),
-        modRerollMax: Math.max(0, Math.min(30, savedCraft.modRerollMax === undefined ? 2 : (parseInt(savedCraft.modRerollMax, 10) || 0))),
-        autoRaise: Boolean(savedCraft.autoRaise),
-        refillEssence: Boolean(savedCraft.refillEssence),
-        missSlotAction: savedCraft.missSlotAction === 'exit' ? 'exit' : 'smith',
-        reserveHatred: Math.max(0, parseInt(savedCraft.reserveHatred, 10) || 20),
-        reserveDestruct: Math.max(0, parseInt(savedCraft.reserveDestruct, 10) || 20),
-        maxRuns: Math.max(1, Math.min(99, parseInt(savedCraft.maxRuns, 10) || 1)),
-        afterAction: savedCraft.afterAction === 'again' ? 'again' : 'home'
+        mode: savedCraft.mode === 'craft' ? 'craft' : 'farm',
+        useReroll: savedCraft.useReroll !== undefined ? Boolean(savedCraft.useReroll) : true,
+        useRaise: savedCraft.useRaise !== undefined ? Boolean(savedCraft.useRaise) : Boolean(savedCraft.autoRaise),
+        reserveHatred: Math.max(0, savedCraft.reserveHatred === undefined ? 20 : (parseInt(savedCraft.reserveHatred, 10) || 0)),
+        reserveDestruct: Math.max(0, savedCraft.reserveDestruct === undefined ? 20 : (parseInt(savedCraft.reserveDestruct, 10) || 0)),
+        stopOnHit: savedCraft.stopOnHit !== undefined ? Boolean(savedCraft.stopOnHit) : true,
+        sellEmptyCraft: Boolean(savedCraft.sellEmptyCraft)
       }
     };
     W.__acCfg = cfg;
@@ -194,22 +266,22 @@
     if (!B.match) B.match = 'all';
 
     const saveCfg = () => {
-      cfg.pickCodex = true;
       try {
         localStorage.setItem(CFG_KEY, JSON.stringify({
           lowPower: cfg.lowPower,
           antiPause: cfg.antiPause,
           autoChest: cfg.autoChest,
           pickKeysOrgans: cfg.pickKeysOrgans,
-          pickCodex: true,
+          pickCodex: cfg.pickCodex,
           keepEthereal: cfg.keepEthereal,
           balanceKeys: cfg.balanceKeys,
           autoOrgan: cfg.autoOrgan,
           autoTristram: cfg.autoTristram,
+          stopOnFullInv: cfg.stopOnFullInv,
           mode: cfg.mode,
           replayFloor: cfg.replayFloor,
+          scale: cfg.scale,
           dim: cfg.dim,
-          fontScale: cfg.fontScale,
           fabPos: cfg.fabPos,
           lootOn: cfg.lootOn,
           gearMode: cfg.gearMode,
@@ -780,6 +852,7 @@
       ['lifePerLevel', 'manaPerLevel', 'lifePerLevel'],
       ['attackRatingPoints', 'maxDamage', 'maxDamage']
     ];
+
     const extractRandomAffixTokens = d => {
       const arrSrc = Array.isArray(d?.mods) ? d.mods : (Array.isArray(d?.m) ? d.m : null);
       if (!arrSrc) return null;
@@ -895,11 +968,46 @@
     W.__acMatchesFilter = matchesGearFilter;
     W.__acGetItemZh = getItemZhName;
 
-    // ==================== 神羅天征核心引擎 (移植自 V8) ====================
+    const fullInvState = { detectedAt: 0, reason: '' };
+
+    const checkInventoryFull = cur => {
+      if (!cur) return '';
+      if (fullInvState.detectedAt > 0 && Date.now() - fullInvState.detectedAt < 2500) {
+        return fullInvState.reason || '物品欄已滿';
+      }
+      try {
+        const clsId = cur.kit?.id || cur.world?.player?.cls || B.cls;
+        const inv = cur.save?.inventoryByClass?.[clsId];
+        if (Array.isArray(inv) && inv.length >= 40) return '背包格子已滿 (' + inv.length + '/40)';
+        if (inv && typeof inv === 'object' && !Array.isArray(inv)) {
+          const used = Array.isArray(inv.items) ? inv.items.length : Object.keys(inv.slots || inv).length;
+          if (typeof inv.max === 'number' && inv.max > 0 && used >= inv.max) return '背包格子已滿 (' + used + '/' + inv.max + ')';
+          if (used >= 40) return '背包格子已滿 (' + used + ')';
+        }
+      } catch (e) {}
+      try {
+        const nodes = D.querySelectorAll('button,div,span,p,li');
+        for (let i = 0; i < nodes.length; i++) {
+          const el = nodes[i];
+          if (!el || el.closest('#ac-wrap')) continue;
+          const st = W.getComputedStyle?.(el);
+          if (st && (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0)) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length > 80) continue;
+          if (/inventory\s*(is\s*)?full|no\s*room\s*in\s*(the\s*)?(inventory|charms)|物品欄已滿|背包已滿|空間不足|没有足够空间|沒有足夠空間/i.test(txt)) {
+            return txt;
+          }
+        }
+      } catch (e) {}
+      return '';
+    };
+
+    // ==================== 神羅天征核心引擎 ====================
     const SHINRA_ANGLE = 0;
     const RING_MIN_STEP = 14;
     const WAVE_TIERS = [500, 300, 100];
     const BASE_INTERVAL_MS = 1000;
+    const MIN_INTERVAL_MS = 150;
 
     const shinraState = {
       world: null,
@@ -910,9 +1018,21 @@
       lastPullTs: 0
     };
 
+    if (!W.__acShinraWmHooked) {
+      W.__acShinraWmHooked = true;
+      const rawGet = WeakMap.prototype.get;
+      WeakMap.prototype.get = function (key) {
+        const v = rawGet.call(this, key);
+        if (key && typeof key === 'object' && Array.isArray(key.enemies) && key.player) {
+          shinraState.world = key;
+        }
+        return v;
+      };
+    }
+
     const getShinraWorld = () => {
       const cur = G();
-      const w = cur?.world || W.__acShinraWorld || shinraState.world || W.__D2ED?.world || W.__foundWorld;
+      const w = cur?.world || shinraState.world || W.__D2ED?.world || W.__foundWorld;
       return w && Array.isArray(w.enemies) && w.player ? w : null;
     };
 
@@ -926,7 +1046,12 @@
       return !!w?.player && !D.body.classList.contains('no-run');
     };
 
-    const getPullIntervalMs = () => ({ linked: false, speed: 1.0, intervalMs: BASE_INTERVAL_MS });
+    const getSpeedInfo = () => ({ linked: false, speed: 1.0 });
+    const getPullIntervalMs = () => {
+      const { linked, speed } = getSpeedInfo();
+      const intervalMs = Math.max(MIN_INTERVAL_MS, Math.round(BASE_INTERVAL_MS / speed));
+      return { linked, speed, intervalMs };
+    };
 
     const setShinraAnchor = (dist = cfg.shinraAnchorDist, angle = SHINRA_ANGLE) => {
       const w = getShinraWorld();
@@ -1006,9 +1131,7 @@
         const aliveMembers = grp.members.filter(isAliveEnemy);
         if (!aliveMembers.length) continue;
         const nextTierIdx = Math.min(grp.tierIdx + 1, tiers.length - 1);
-        const targetRadius = grp.tierIdx + 1 < tiers.length
-          ? tiers[nextTierIdx]
-          : Math.max(minRadius, grp.radius - 60);
+        const targetRadius = grp.tierIdx + 1 < tiers.length ? tiers[nextTierIdx] : Math.max(minRadius, grp.radius - 60);
         grp.members = aliveMembers;
         grp.tierIdx = nextTierIdx;
         grp.radius = targetRadius;
@@ -1057,7 +1180,7 @@
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V9',
+      version: 'V9-LITE',
       setAnchor: setShinraAnchor,
       pullEnemies,
       resetWaveState,
@@ -1065,6 +1188,7 @@
       state: shinraState
     };
 
+    // ==================== 建立 UI 面板 ====================
     const wrap = D.createElement('div');
     wrap.id = 'ac-wrap';
     ['mousedown', 'mouseup', 'click', 'touchstart', 'touchend', 'pointerdown', 'pointerup', 'wheel'].forEach(ev => {
@@ -1073,54 +1197,45 @@
 
     const stTag = D.createElement('style');
     stTag.textContent =
-      '#ac-wrap{--ac-fs:14px;position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:var(--ac-fs)/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;color-scheme:dark;accent-color:#e5b869;}' +
-      '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:0.92em;min-height:30px;padding:3px 5px;}' +
+      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:13.5px/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;transform-origin:top left;color-scheme:dark;accent-color:#e5b869;}' +
+      '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:13.5px;min-height:30px;padding:3px 6px;}' +
       '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:16px;height:16px;flex-shrink:0;margin:0;cursor:pointer;}' +
       '#ac-wrap label{cursor:pointer;}' +
-      '#ac-wrap button{cursor:pointer;border-radius:5px;touch-action:manipulation;font-size:0.86em;padding:5px 7px;min-width:0;white-space:nowrap;}' +
-      '.ac-chk{display:flex;align-items:center;gap:6px;line-height:1.35;}' +
-      '.ac-inl{display:inline-flex;align-items:center;gap:5px;line-height:1.35;}' +
-      '#ac-fab{display:none;width:auto;min-width:78px;height:38px;padding:0 12px;border-radius:19px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:13px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;box-shadow:0 3px 10px rgba(0,0,0,0.65);transition:background 0.15s,border-color 0.15s,color 0.15s,box-shadow 0.15s;}' +
-      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:9px 10px;width:clamp(276px,84vw,470px);max-width:calc(100vw - 10px);box-sizing:border-box;max-height:80vh;max-height:80dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
-      '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;font-weight:bold;font-size:1.05em;color:#e5b869;cursor:move;touch-action:none;padding-bottom:6px;border-bottom:1px solid #3a3020;}' +
-      '.ac-tb{cursor:pointer;color:#ddd;padding:3px 6px;min-height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:0.8em;white-space:nowrap;touch-action:manipulation;}' +
-      '.ac-tab{flex:1 1 0;padding:7px 2px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:0.82em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '#ac-wrap button{cursor:pointer;border-radius:5px;touch-action:manipulation;font-size:13px;white-space:nowrap;flex-shrink:0;box-sizing:border-box;}' +
+      '.ac-chk{display:flex;align-items:center;gap:7px;line-height:1.35;}' +
+      '.ac-inl{display:inline-flex;align-items:center;gap:6px;line-height:1.35;}' +
+      '#ac-fab{display:none;width:auto;min-width:74px;height:38px;padding:0 12px;border-radius:19px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:13.5px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 10px rgba(0,0,0,0.65);}' +
+      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:9px 10px;width:clamp(312px,92vw,520px);max-width:calc(100vw - 12px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
+      '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;font-weight:bold;font-size:14.5px;color:#e5b869;cursor:move;touch-action:none;padding-bottom:6px;border-bottom:1px solid #3a3020;}' +
+      '.ac-tb{cursor:pointer;color:#ddd;padding:2px 8px;min-height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:12px;white-space:nowrap;flex-shrink:0;touch-action:manipulation;}' +
+      '.ac-tab{flex:1 1 0;min-width:0;padding:7px 4px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
       '.ac-tab.on{background:#3a2e19;color:#ffd700;border-color:#8c6d3f;font-weight:bold;}' +
-      '.ac-pane{display:none;flex-direction:column;}' +
-      '.ac-pane.on{display:flex;}' +
       '.ac-box{border:1px solid #382e1e;background:#121216;border-radius:6px;padding:7px 8px;margin-bottom:7px;}' +
-      '.ac-w{display:block;align-self:stretch;width:auto;box-sizing:border-box;}' +
-      '.ac-row{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 0;border-bottom:1px solid #222;}' +
-      '.ac-row label{flex:1;min-width:0;display:flex;align-items:center;gap:5px;font-size:0.9em;}' +
-      '.ac-kw-tag{display:inline-flex;align-items:center;gap:4px;background:#2b2315;border:1px solid #755b32;color:#ffd700;padding:2px 8px;border-radius:12px;font-size:0.88em;max-width:calc(100vw - 60px);}' +
-      '.ac-grp-tag{display:flex;align-items:center;justify-content:space-between;gap:6px;background:#172721;border:1px solid #356b53;color:#b2f5d6;padding:4px 8px;border-radius:6px;font-size:0.88em;line-height:1.35;}' +
-      '.ac-kw-del{cursor:pointer;color:#f88;font-weight:bold;padding:0 4px;font-size:1.15em;line-height:1;flex-shrink:0;}' +
+      '.ac-w{width:100%;}' +
+      '.ac-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid #222;}' +
+      '.ac-row label{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:13px;}' +
+      '.ac-kw-tag{display:inline-flex;align-items:center;gap:5px;background:#2b2315;border:1px solid #755b32;color:#ffd700;padding:3px 8px;border-radius:12px;font-size:12.5px;max-width:100%;}' +
+      '.ac-grp-tag{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#172721;border:1px solid #356b53;color:#b2f5d6;padding:5px 8px;border-radius:6px;font-size:12.5px;line-height:1.35;}' +
+      '.ac-kw-del{cursor:pointer;color:#f88;font-weight:bold;padding:0 4px;font-size:15px;line-height:1;flex-shrink:0;}' +
       '#ac-kw-drop{display:none;max-height:170px;overflow-y:auto;border:1px solid #5a4929;background:#19191d;border-radius:4px;margin-top:5px;}' +
-      '.ac-kw-opt{padding:6px 7px;font-size:0.88em;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:6px;}' +
+      '.ac-kw-opt{padding:7px 8px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:8px;}' +
       '.ac-kw-opt:hover{background:#2d2518;color:#ffd700;}' +
-      '#d2-affix-box{max-height:min(320px,34dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:5px 7px;margin-bottom:6px;background:#111;border-radius:4px;}' +
-      '#ac-cr-affixes{max-height:min(240px,28dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:5px 7px;background:#111;border-radius:4px;}' +
-      '#ac-cr-bases,#ac-cr-bans{max-height:min(140px,18dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:5px 6px;background:#111;border-radius:4px;display:flex;flex-wrap:wrap;gap:5px 8px;}' +
-      '.ac-fg-log{font-size:0.82em;font-family:monospace;background:#0d0e11;border:1px solid #2e2618;border-radius:5px;padding:6px 7px;color:#ccc;max-height:110px;overflow-y:auto;line-height:1.45;margin-top:6px;word-break:break-word;}' +
-      '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 0;border-bottom:1px solid #232018;flex-wrap:wrap;}' +
+      '#d2-affix-box{max-height:min(300px,32dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 8px;margin-bottom:6px;background:#111;border-radius:4px;}' +
+      '#ac-cr-affixes{max-height:min(240px,28dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:5px 8px;background:#111;border-radius:4px;}' +
+      '#ac-cr-bases{max-height:min(130px,18dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 7px;background:#111;border-radius:4px;display:none;flex-wrap:wrap;gap:6px 10px;margin-top:6px;}' +
+      '.ac-fold{width:100%;text-align:left;background:#1b1a17;color:#e5b869;border:1px solid #4a3d26;padding:6px 9px;display:flex;justify-content:space-between;align-items:center;}' +
+      '.ac-fg-log{font-size:12px;font-family:monospace;background:#0d0e11;border:1px solid #2e2618;border-radius:5px;padding:6px 8px;color:#ccc;max-height:110px;overflow-y:auto;line-height:1.45;margin-top:7px;word-break:break-word;}' +
+      '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #232018;flex-wrap:wrap;}' +
       '.ac-sr-ctrl:last-child{border-bottom:none;}' +
-      '.ac-step-btn{min-width:34px;height:26px;padding:0 5px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;font-size:0.8em;}' +
-      '.ac-sr-mode{flex:1 1 0;min-width:0;padding:6px 4px;background:#1d1d22;color:#ccc;border:1px solid #4a4a52;font-weight:bold;font-size:0.84em;}' +
-      '.ac-sr-mode.on{background:#1b382c;color:#7fd8be;border-color:#3d8c5a;}' +
-      '@media (min-width:600px) and (max-width:1024px){#ac-panel{width:clamp(380px,74vw,560px);}}' +
-      '@media (pointer:coarse){' +
-        '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{min-height:34px;}' +
-        '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:18px;height:18px;}' +
-        '.ac-tb{min-height:28px;padding:4px 8px;}' +
-        '.ac-row{padding:5px 0;}' +
-      '}';
+      '.ac-step-btn{min-width:42px;height:28px;padding:0 7px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;font-size:12px;}' +
+      '.ac-step-btn:active{background:#3d3527;}' +
+      '.ac-sr-mode{flex:1 1 0;min-width:0;padding:7px 5px;background:#1d1d22;color:#ccc;border:1px solid #4a4a52;font-weight:bold;font-size:12.5px;}' +
+      '.ac-sr-mode.on{background:#1b382c;color:#7fd8be;border-color:#3d8c5a;}';
     wrap.appendChild(stTag);
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = '爬塔助手';
-    fab.title = '短按展開面板，長按切換自動掛機開關（金：關 / 綠：開）';
-    fab.addEventListener('contextmenu', e => e.preventDefault());
+    fab.textContent = 'V9助手';
 
     const craftSlotOpts = [
       ['body', '身體護甲'], ['weapon', '武器'], ['shield', '盾牌 / 副手'], ['quiver', '箭袋 / 弩箭'],
@@ -1131,154 +1246,165 @@
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">:: V9爬塔助手 <span style="font-size:0.74em;color:#9fd3ff;font-weight:normal;">v' + AC_VER + '</span></span>' +
+      '<div id="ac-drag"><span>:: V9爬塔助手</span>' +
       '<span style="display:flex;gap:4px;flex-shrink:0;">' +
-      '<span id="ac-font-dec" class="ac-tb" data-nodrag="1" style="color:#ffd700;" title="縮小視窗文字">A-</span>' +
-      '<span id="ac-font-inc" class="ac-tb" data-nodrag="1" style="color:#ffd700;" title="放大視窗文字">A+</span>' +
+      '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
+      '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
       '<span id="ac-op" class="ac-tb" data-nodrag="1" style="color:#9fd3ff;">透</span>' +
       '<span id="ac-min" class="ac-tb" data-nodrag="1" style="color:#ffd700;">－</span></span></div>' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:0.84em;color:#bbb;margin-bottom:6px;font-family:monospace;flex-wrap:wrap;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#bbb;margin-bottom:6px;font-family:monospace;flex-wrap:wrap;">' +
       '<span id="ac-debug">連線:' + (g ? '正常' : '尋找中') + ' | 狀態:' + (g ? g.state : '-') + '</span>' +
       '<span id="ac-state" style="color:#7fd8be;font-weight:bold;">待命</span></div>' +
-      '<div style="display:flex;gap:3px;margin-bottom:7px;">' +
+      '<div style="display:flex;gap:4px;margin-bottom:7px;">' +
       '<button id="ac-mtab-bot" class="ac-tab on">自動爬層</button>' +
       '<button id="ac-mtab-loot" class="ac-tab">詞綴過濾</button>' +
       '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button>' +
-      '<button id="ac-mtab-craft" class="ac-tab">恰西打造</button></div>' +
+      '<button id="ac-mtab-craft" class="ac-tab">洽西打造</button></div>' +
 
-      '<div id="ac-mpane-bot" class="ac-pane on">' +
-      '<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;">' +
+      // === 分頁 1：自動爬層 ===
+      '<div id="ac-mpane-bot">' +
+      '<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;">' +
       '<label class="ac-inl"><input type="radio" name="ac-mode" value="highest" ' + (cfg.mode === 'highest' ? 'checked' : '') + '> 衝最高層</label>' +
-      '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:50px;"> 層</label></div>' +
+      '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:52px;"> 層</label></div>' +
       '<label class="ac-chk" style="margin-bottom:4px;color:#ffd700;"><input type="checkbox" id="ac-bkey" ' + (cfg.balanceKeys ? 'checked' : '') + '> 依鑰匙缺口補平衡 (恐懼/憎恨/毀滅)</label>' +
       '<label class="ac-chk" style="margin-bottom:4px;color:#ffb86c;"><input type="checkbox" id="ac-auto-organ" ' + (cfg.autoOrgan ? 'checked' : '') + '> 鑰匙齊全自動打器官 (回村開紅門)</label>' +
       '<label class="ac-chk" style="margin-bottom:4px;color:#ff7b7b;"><input type="checkbox" id="ac-auto-tristram" ' + (cfg.autoTristram ? 'checked' : '') + '> 器官齊全自動打三王 (回村開門)</label>' +
-      '<div id="ac-key-info" style="font-size:0.84em;color:#ccc;margin-bottom:7px;padding-left:22px;font-family:monospace;">鑰匙：讀取中...</div>' +
+      '<label class="ac-chk" style="margin-bottom:4px;color:#ffb48a;"><input type="checkbox" id="ac-stop-full" ' + (cfg.stopOnFullInv ? 'checked' : '') + '> 偵測到物品欄已滿時停止掛機</label>' +
+      '<div id="ac-key-info" style="font-size:12px;color:#ccc;margin-bottom:7px;padding-left:23px;font-family:monospace;">鑰匙：讀取中...</div>' +
+
       '<div class="ac-box">' +
-      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:3px;"><input type="checkbox" id="ac-loot-on" ' + (cfg.lootOn ? 'checked' : '') + '> 啟用自動吸取與過濾</label>' +
-      '<div style="font-size:0.84em;color:#bbb;margin-bottom:6px;padding-left:22px;">兩種方式不開掛機都能生效</div>' +
+      '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:2px;"><input type="checkbox" id="ac-loot-on" ' + (cfg.lootOn ? 'checked' : '') + '> 啟用自動吸取與過濾</label>' +
+      '<div style="font-size:12px;color:#bbb;margin-bottom:6px;padding-left:23px;">兩種方式不開掛機都能生效</div>' +
       '<div style="display:flex;flex-direction:column;gap:6px;">' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="radio" name="ac-gmode" value="all" ' + (cfg.gearMode === 'all' ? 'checked' : '') + '> 裝備全吸 (依玩家遊戲設定)</label>' +
+      '<label class="ac-chk" style="color:#a8f0cf;"><input type="radio" name="ac-gmode" value="usr" ' + (cfg.gearMode === 'usr' ? 'checked' : '') + '> 只撿暗金 / 套裝 / 符文</label>' +
       '<label class="ac-chk" style="color:#ffd700;"><input type="radio" name="ac-gmode" value="filter" ' + (cfg.gearMode === 'filter' ? 'checked' : '') + '> 詞綴 / 特定裝過濾 (達標進包，未達標全賣)</label>' +
-      '</div><div id="ac-filter-tip" style="color:#9f9;font-size:0.84em;margin-top:6px;word-break:break-all;"></div></div>' +
+      '</div><div id="ac-filter-tip" style="color:#9f9;font-size:12px;margin-top:6px;word-break:break-all;"></div></div>' +
+
       '<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">' +
       '<label class="ac-chk" style="color:#ffb86c;"><input type="checkbox" id="ac-pick-ko" ' + (cfg.pickKeysOrgans ? 'checked' : '') + '> 自動撿取鑰匙與器官</label>' +
+      '<label class="ac-chk" style="color:#f472b6;"><input type="checkbox" id="ac-pick-codex" ' + (cfg.pickCodex ? 'checked' : '') + '> 自動撿取赫拉迪姆法典 (技能變體)</label>' +
       '<label class="ac-chk" style="color:#c084fc;"><input type="checkbox" id="ac-keep-eth" ' + (cfg.keepEthereal ? 'checked' : '') + '> 詞綴過濾時保留無形 (暗金/套裝/符文之語)</label>' +
       '<label class="ac-chk" style="color:#e5b869;"><input type="checkbox" id="ac-chest" ' + (cfg.autoChest ? 'checked' : '') + '> 自動開寶箱</label>' +
       '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="ac-low" ' + (cfg.lowPower ? 'checked' : '') + '> 戰鬥省電模式</label>' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="checkbox" id="ac-ap" ' + (cfg.antiPause ? 'checked' : '') + '> 防切窗暫停與自動繼續</label>' +
       '</div>' +
-      '<button id="ac-btn" class="ac-w" style="padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:1em;">啟動自動掛機（長按爬塔助手）</button></div>' +
+      '<button id="ac-btn" class="ac-w" style="padding:9px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:14.5px;">啟動自動掛機</button></div>' +
 
-      '<div id="ac-mpane-loot" class="ac-pane">' +
+      // === 分頁 2：詞綴過濾 ===
+      '<div id="ac-mpane-loot" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="color:#ffd700;font-weight:bold;margin-bottom:4px;">特定裝關鍵字 (最多 20 個，不比對底材)</div>' +
-      '<div style="display:flex;gap:5px;">' +
+      '<div style="color:#ffd700;font-weight:bold;margin-bottom:5px;">特定裝關鍵字 (最多 20 個，不比對底材)</div>' +
+      '<div style="display:flex;gap:6px;align-items:center;">' +
       '<input id="ac-kw-inp" type="text" placeholder="輸入中/英文名聯想候補..." style="flex:1;min-width:0;">' +
-      '<button id="ac-kw-add" style="padding:4px 8px;background:#2d2518;color:#ffd700;border:1px solid #755b32;flex-shrink:0;">加入</button></div>' +
+      '<button id="ac-kw-add" style="padding:4px 11px;min-height:30px;background:#2d2518;color:#ffd700;border:1px solid #755b32;">加入</button></div>' +
       '<div id="ac-kw-drop"></div>' +
-      '<div id="ac-kw-tags" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;"></div></div>' +
+      '<div id="ac-kw-tags" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;"></div></div>' +
       '<div class="ac-box">' +
-      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:4px;">詞綴條件組 (最多 20 組，任一組命中即撿)</div>' +
-      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
+      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:5px;">詞綴條件組 (最多 20 組，任一組命中即撿)</div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
       '<select id="d2-slot" style="flex:1;min-width:0;color:#ffd700;border-color:#6e5a35;">' +
       Object.entries(slotMeta).map(([k, v]) => '<option value="' + k + '" ' + (B.slot === k ? 'selected' : '') + '>' + v.label + '</option>').join('') +
-      '</select><select id="d2-cls" style="width:82px;flex-shrink:0;color:#9fd3ff;">' +
+      '</select><select id="d2-cls" style="width:92px;flex-shrink:0;color:#9fd3ff;">' +
       clsKeys.map((k, i) => '<option value="' + k + '" ' + (B.cls === k ? 'selected' : '') + '>' + clsNames[i] + '</option>').join('') +
       '</select></div>' +
-      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
+      '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
       '<input id="d2-search" type="text" placeholder="搜尋詞綴 (例: 全抗, 生命)..." style="flex:1;min-width:0;">' +
-      '<select id="d2-match" style="width:98px;flex-shrink:0;color:#ffd700;">' +
+      '<select id="d2-match" style="width:112px;flex-shrink:0;color:#ffd700;">' +
       [['all', '全部符合'], ['any', '任一(複選)'], ['2', '中2條(複選)'], ['3', '中3條(複選)']].map(([k, n]) => '<option value="' + k + '" ' + (B.match === k ? 'selected' : '') + '>' + n + '</option>').join('') +
       '</select></div><div id="d2-affix-box"></div>' +
-      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
-      '<button id="d2-add-grp" style="flex:2;padding:6px 4px;background:#243b30;color:#9ff0c8;border:1px solid #418566;font-weight:bold;">+ 新增篩選組 (0/20)</button>' +
-      '<button id="d2-clear-b" style="flex:1;padding:6px 4px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;">清空勾選</button></div>' +
-      '<div id="d2-grp-tags" style="display:flex;flex-direction:column;gap:4px;"></div></div>' +
-      '<button id="d2-apply-b" class="ac-w" style="padding:8px 6px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:1em;">套用查詢過濾</button>' +
-      '<div id="d2-st" style="font-size:0.84em;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
+      '<button id="d2-add-grp" style="flex:1.4;min-width:0;padding:7px 8px;background:#243b30;color:#9ff0c8;border:1px solid #418566;font-weight:bold;font-size:12.5px;">+ 新增篩選組 (0/20)</button>' +
+      '<button id="d2-clear-b" style="padding:7px 10px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12.5px;">清空勾選</button></div>' +
+      '<div id="d2-grp-tags" style="display:flex;flex-direction:column;gap:5px;"></div></div>' +
+      '<button id="d2-apply-b" class="ac-w" style="padding:9px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14.5px;">套用查詢過濾</button>' +
+      '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
 
-      '<div id="ac-mpane-shinra" class="ac-pane">' +
+      // === 分頁 3：神羅天征 ===
+      '<div id="ac-mpane-shinra" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:5px;margin-bottom:5px;flex-wrap:wrap;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
       '<span style="color:#ffd700;font-weight:bold;">神羅天征（自動吸怪）</span>' +
-      '<span id="sr-link-badge" style="font-size:0.84em;color:#9fd3ff;font-family:monospace;">1000ms</span></div>' +
-      '<div id="sr-status-desc" style="font-size:0.84em;color:#bbb;margin-bottom:7px;line-height:1.45;">狀態讀取中...</div>' +
-      '<div style="display:flex;gap:5px;margin-bottom:7px;">' +
-      '<button id="sr-toggle-btn" style="flex:1.15;min-width:0;padding:7px 6px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;">開啟神羅天征</button>' +
-      '<button id="sr-anchor-btn" style="padding:7px 7px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;">更新定點</button></div>' +
-      '<div style="display:flex;gap:4px;">' +
+      '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1000ms</span></div>' +
+      '<div id="sr-status-desc" style="font-size:12px;color:#bbb;margin-bottom:8px;line-height:1.45;">狀態讀取中...</div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:8px;">' +
+      '<button id="sr-toggle-btn" style="flex:1.2;min-width:0;padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:12.5px;">開啟神羅天征</button>' +
+      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">更新定點座標</button></div>' +
+      '<div style="display:flex;gap:5px;">' +
       '<button class="ac-sr-mode" data-m="anchor">定點模式</button>' +
       '<button class="ac-sr-mode" data-m="ring">環繞模式</button>' +
-      '<button class="ac-sr-mode" data-m="wave">層波模式</button></div></div>' +
+      '<button class="ac-sr-mode" data-m="wave">層波模式</button></div>' +
+      '</div>' +
+
       '<div class="ac-box">' +
       '<div style="color:#7fd8be;font-weight:bold;margin-bottom:4px;">模式參數自訂</div>' +
-      '<div class="ac-sr-ctrl"><span style="color:#f2e9d8;">定點距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:4px;"><button id="sr-dist-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-dist-val" style="min-width:38px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">定點距離 (步進 50)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-dist-dec" class="ac-step-btn">-50</button>' +
+      '<span id="sr-dist-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
       '<button id="sr-dist-inc" class="ac-step-btn">+50</button></span></div>' +
-      '<div class="ac-sr-ctrl"><span style="color:#f2e9d8;">環繞距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:4px;"><button id="sr-ring-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-ring-val" style="min-width:38px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
-      '<button id="sr-ring-inc" class="ac-step-btn">+50</button></span></div>' +
-      '<div class="ac-sr-ctrl"><span style="color:#f2e9d8;">層波吸怪數 (步進 5)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:4px;"><button id="sr-wave-dec" class="ac-step-btn">-5</button>' +
-      '<span id="sr-wave-val" style="min-width:38px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">15</span>' +
-      '<button id="sr-wave-inc" class="ac-step-btn">+5</button></span></div></div>' +
-      '<div id="sr-feedback" style="font-size:0.84em;color:#9f9;min-height:18px;"></div></div>' +
 
-      '<div id="ac-mpane-craft" class="ac-pane">' +
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">環繞距離 (步進 50)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-ring-dec" class="ac-step-btn">-50</button>' +
+      '<span id="sr-ring-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
+      '<button id="sr-ring-inc" class="ac-step-btn">+50</button></span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">層波吸怪數 (步進 5)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-wave-dec" class="ac-step-btn">-5</button>' +
+      '<span id="sr-wave-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">15</span>' +
+      '<button id="sr-wave-inc" class="ac-step-btn">+5</button></span></div>' +
+      '</div>' +
+      '<div id="sr-feedback" style="font-size:12px;color:#9f9;min-height:18px;"></div>' +
+      '</div>' +
+
+      // === 分頁 4：洽西打造 ===
+      '<div id="ac-mpane-craft" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:5px;margin-bottom:5px;flex-wrap:wrap;">' +
-      '<span style="color:#ffa500;font-weight:bold;">工欲善其事 (部位詞綴設定)</span>' +
-      '<span style="display:flex;align-items:center;gap:5px;">' +
-      '<span id="ac-cr-ess" style="color:#9fd3ff;font-size:0.84em;font-family:monospace;">憎恨:- | 毀滅:-</span>' +
-      '<button id="ac-cr-reload" style="padding:2px 7px;background:#2d2518;color:#ffd700;border:1px solid #755b32;">載入詞綴</button></span></div>' +
-      '<div style="display:flex;gap:5px;">' +
-      '<select id="ac-cr-cls" style="width:88px;flex-shrink:0;color:#9fd3ff;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
+      '<span style="color:#e5b869;font-weight:bold;">1. 選擇職業與部位</span>' +
+      '<span style="display:flex;align-items:center;gap:6px;">' +
+      '<span id="ac-cr-ess" style="color:#9fd3ff;font-size:12px;font-family:monospace;">憎恨:- | 毀滅:-</span>' +
+      '<button id="ac-cr-reload" style="padding:2px 9px;background:#2d2518;color:#ffd700;border:1px solid #755b32;font-size:12px;">重載</button></span></div>' +
+      '<div style="display:flex;gap:6px;margin-bottom:7px;">' +
+      '<select id="ac-cr-cls" style="width:98px;flex-shrink:0;color:#9fd3ff;">' +
       clsKeys.map((k, i) => '<option value="' + k + '" ' + (cfg.craft.cls === k ? 'selected' : '') + '>' + clsNames[i] + '</option>').join('') +
       '</select><select id="ac-cr-slot" style="flex:1;min-width:0;color:#ffd700;border-color:#6e5a35;">' +
       craftSlotOpts.map(([k, n]) => '<option value="' + k + '" ' + (cfg.craft.slot === k ? 'selected' : '') + '>' + n + '</option>').join('') +
-      '</select></div></div>' +
-      '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">' +
-      '<span style="color:#e5b869;font-weight:bold;font-size:0.9em;">目標底材 (不勾=該部位全接受)</span>' +
-      '<span id="ac-cr-base-cnt" style="color:#bbb;font-size:0.84em;">已選: 0</span></div>' +
-      '<div id="ac-cr-bases"><span style="color:#888;font-size:0.84em;">載入中...</span></div></div>' +
-      '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:5px;">' +
-      '<span style="color:#7fd8be;font-weight:bold;font-size:0.9em;">目標詞綴與權重 (該部位可抽)</span>' +
-      '<span id="ac-cr-want-cnt" style="color:#ffd700;font-size:0.84em;">已選: 0</span></div>' +
-      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
-      '<input id="ac-cr-search" type="text" placeholder="搜尋詞綴 (例: 全技, 降敵, 施法, 孔)..." style="flex:1;min-width:0;">' +
-      '<button id="ac-cr-clear" style="padding:4px 7px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;flex-shrink:0;">清空</button></div>' +
-      '<div id="ac-cr-affixes"><div style="color:#888;font-size:0.84em;">切換至此頁或點「載入詞綴」自動讀取</div></div></div>' +
-      '<div class="ac-box">' +
-      '<div style="color:#ff8a8a;font-weight:bold;font-size:0.9em;margin-bottom:4px;">避開負面代價 (盡量不選含以下代價之卡)</div>' +
-      '<div id="ac-cr-bans"></div></div>' +
-      '<div class="ac-box" style="display:flex;flex-direction:column;gap:5px;">' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-      '<label class="ac-inl" style="font-size:0.9em;">底材重骰 <= <input id="ac-cr-breroll" type="number" inputmode="numeric" min="0" max="20" value="' + cfg.craft.baseRerollMax + '" style="width:44px;"></label>' +
-      '<label class="ac-inl" style="font-size:0.9em;">單局詞綴重骰 <= <input id="ac-cr-mreroll" type="number" inputmode="numeric" min="0" max="30" value="' + cfg.craft.modRerollMax + '" style="width:44px;"></label></div>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-      '<label class="ac-inl" style="font-size:0.9em;">保留憎恨 >= <input id="ac-cr-rh" type="number" inputmode="numeric" min="0" value="' + cfg.craft.reserveHatred + '" style="width:50px;"></label>' +
-      '<label class="ac-inl" style="font-size:0.9em;">保留毀滅 >= <input id="ac-cr-rd" type="number" inputmode="numeric" min="0" value="' + cfg.craft.reserveDestruct + '" style="width:50px;"></label></div>' +
-      '<label class="ac-chk" style="color:#ffd700;"><input type="checkbox" id="ac-cr-raise" ' + (cfg.craft.autoRaise ? 'checked' : '') + '> 已命中目標詞綴且毀滅足夠時自動「升階」</label>' +
-      '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="ac-cr-refill" ' + (cfg.craft.refillEssence ? 'checked' : '') + '> 是否補滿次數 (憎恨/毀滅皆未滿20時只打鐵匠並立即退出，任一滿20才繼續)</label>' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-      '<label class="ac-inl" style="font-size:0.9em;color:#ffb86c;">沒出所選部位時:</label>' +
-      '<select id="ac-cr-miss" style="flex:1;min-width:110px;color:#ffb86c;">' +
-      '<option value="smith" ' + (cfg.craft.missSlotAction === 'smith' ? 'selected' : '') + '>只打鐵匠重來</option>' +
-      '<option value="exit" ' + (cfg.craft.missSlotAction === 'exit' ? 'selected' : '') + '>直接退出重來</option>' +
       '</select></div>' +
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-      '<label class="ac-inl" style="font-size:0.9em;">目標場數: <input id="ac-cr-runs" type="number" inputmode="numeric" min="1" max="99" value="' + cfg.craft.maxRuns + '" style="width:44px;"></label>' +
-      '<select id="ac-cr-after" style="flex:1;min-width:110px;color:#a8f0cf;">' +
-      '<option value="home" ' + (cfg.craft.afterAction === 'home' ? 'selected' : '') + '>打完回村自動領取</option>' +
-      '<option value="again" ' + (cfg.craft.afterAction === 'again' ? 'selected' : '') + '>打完直接再開下場 (至滿場數回村)</option>' +
-      '</select></div></div>' +
-      '<button id="ac-cr-btn" class="ac-w" style="padding:8px 8px;background:#7c3a10;color:#fff;border:1px solid #d97706;font-weight:bold;font-size:1em;">開始自動恰西打造</button>' +
-      '<div id="ac-cr-log" class="ac-fg-log">就緒：請先選擇職業、部位與目標詞綴，於營地啟動。</div></div>';
+      '<button id="ac-cr-base-toggle" class="ac-fold">' +
+      '<span id="ac-cr-base-lbl">▶ 指定特定底材（預設全接受）</span>' +
+      '<span id="ac-cr-base-cnt" style="color:#999;font-size:12px;">未指定</span></button>' +
+      '<div id="ac-cr-bases"><span style="color:#888;font-size:12px;">載入中...</span></div></div>' +
+
+      '<div class="ac-box">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;">' +
+      '<span style="color:#7fd8be;font-weight:bold;">2. 勾選想要的詞綴</span>' +
+      '<span style="display:flex;align-items:center;gap:8px;">' +
+      '<span id="ac-cr-want-cnt" style="color:#ffd700;font-size:12px;">已選: 0</span>' +
+      '<button id="ac-cr-clear" style="padding:2px 9px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12px;">清空</button></span></div>' +
+      '<div id="ac-cr-affixes"><div style="color:#888;font-size:12px;">切換至此頁自動讀取可用詞綴</div></div></div>' +
+
+      '<div class="ac-box" style="display:flex;flex-direction:column;gap:7px;">' +
+      '<span style="color:#e5b869;font-weight:bold;">3. 打造方式</span>' +
+      '<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">' +
+      '<label class="ac-chk" style="color:#9fd3ff;"><input type="radio" name="ac-cr-mode" value="farm" ' + (cfg.craft.mode === 'farm' ? 'checked' : '') + '> 只打鐵匠 存底材（不花任何精華）</label>' +
+      '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;">' +
+      '<label class="ac-inl" style="color:#ffd700;"><input type="radio" name="ac-cr-mode" value="craft" ' + (cfg.craft.mode === 'craft' ? 'checked' : '') + '> 篩詞做裝（不足打鐵匠）：</label>' +
+      '<span id="ac-cr-ess-opts" style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 10px;opacity:' + (cfg.craft.mode === 'craft' ? '1' : '0.5') + ';">' +
+      '<span class="ac-inl" style="color:#a8f0cf;font-size:12px;"><label class="ac-inl"><input type="checkbox" id="ac-cr-reroll" ' + (cfg.craft.useReroll ? 'checked' : '') + '> 重抽&lt;</label><input id="ac-cr-rh" type="number" inputmode="numeric" min="0" value="' + cfg.craft.reserveHatred + '" style="width:48px;"></span>' +
+      '<span class="ac-inl" style="color:#ffd700;font-size:12px;"><label class="ac-inl"><input type="checkbox" id="ac-cr-raise" ' + (cfg.craft.useRaise ? 'checked' : '') + '> 強化&lt;</label><input id="ac-cr-rd" type="number" inputmode="numeric" min="0" value="' + cfg.craft.reserveDestruct + '" style="width:48px;"></span>' +
+      '</span></div></div>' +
+      '<div style="display:flex;flex-direction:column;gap:5px;padding-top:5px;border-top:1px solid #26221a;">' +
+      '<label class="ac-chk" style="color:#a8f0cf;font-size:13px;"><input type="checkbox" id="ac-cr-stophit" ' + (cfg.craft.stopOnHit ? 'checked' : '') + '> 打到目標就停止 <span style="color:#999;font-size:12px;">(未打到自動連刷)</span></label>' +
+      '<label class="ac-chk" style="color:#9fd3ff;font-size:13px;"><input type="checkbox" id="ac-cr-sellempty" ' + (cfg.craft.sellEmptyCraft ? 'checked' : '') + '> 自動賣出背包空詞綴打造裝 <span style="color:#999;font-size:12px;">(省空間)</span></label></div></div>' +
+
+      '<button id="ac-cr-btn" class="ac-w" style="padding:10px;background:#7c3a10;color:#fff;border:1px solid #d97706;font-weight:bold;font-size:14.5px;">開始自動恰西打造</button>' +
+      '<div id="ac-cr-log" class="ac-fg-log">就緒：請選擇職業與部位，於營地啟動。</div></div>';
 
     wrap.appendChild(fab);
     wrap.appendChild(box);
@@ -1293,12 +1419,14 @@
     const bkeyEl = D.getElementById('ac-bkey');
     const autoOrganEl = D.getElementById('ac-auto-organ');
     const autoTristramEl = D.getElementById('ac-auto-tristram');
+    const stopFullEl = D.getElementById('ac-stop-full');
     const pickKoEl = D.getElementById('ac-pick-ko');
+    const pickCodexEl = D.getElementById('ac-pick-codex');
     const keepEthEl = D.getElementById('ac-keep-eth');
     const chestEl = D.getElementById('ac-chest');
     const lowEl = D.getElementById('ac-low');
     const apEl = D.getElementById('ac-ap');
-    const setStatus = t => { stEl.textContent = t; };
+    const setStatus = t => { stEl.textContent = t; stEl.title = t; };
 
     const getVp = () => ({
       vw: D.documentElement.clientWidth || W.innerWidth,
@@ -1362,22 +1490,29 @@
     }
 
     const applyUiStyle = () => {
-      cfg.fontScale = clampScale(cfg.fontScale);
-      wrap.style.setProperty('--ac-fs', (14 * cfg.fontScale).toFixed(1) + 'px');
+      const { vw, vh } = getVp();
+      wrap.style.transform = 'scale(' + cfg.scale + ')';
+      box.style.maxWidth = Math.max(240, Math.floor((vw - 12) / cfg.scale)) + 'px';
+      box.style.maxHeight = Math.max(260, Math.floor((vh - 16) / cfg.scale)) + 'px';
       box.style.opacity = cfg.dim ? '0.55' : '1';
       clampOrCenter();
     };
 
-    const adjustFontScale = delta => {
-      cfg.fontScale = clampScale(cfg.fontScale + delta);
+    D.getElementById('ac-zm-out').onclick = () => {
+      cfg.scale = Math.max(0.75, +(cfg.scale - 0.1).toFixed(2));
       applyUiStyle();
       saveCfg();
-      setStatus('視窗文字 ' + Math.round(cfg.fontScale * 100) + '%');
     };
-
-    D.getElementById('ac-font-dec').onclick = () => adjustFontScale(-0.1);
-    D.getElementById('ac-font-inc').onclick = () => adjustFontScale(0.1);
-    D.getElementById('ac-op').onclick = () => { cfg.dim = !cfg.dim; box.style.opacity = cfg.dim ? '0.55' : '1'; saveCfg(); };
+    D.getElementById('ac-zm-in').onclick = () => {
+      cfg.scale = Math.min(1.35, +(cfg.scale + 0.1).toFixed(2));
+      applyUiStyle();
+      saveCfg();
+    };
+    D.getElementById('ac-op').onclick = () => {
+      cfg.dim = !cfg.dim;
+      box.style.opacity = cfg.dim ? '0.55' : '1';
+      saveCfg();
+    };
 
     const mTabBot = D.getElementById('ac-mtab-bot');
     const mTabLoot = D.getElementById('ac-mtab-loot');
@@ -1391,17 +1526,17 @@
     let refreshCraftPanel = () => {};
     let renderShinraUI = () => {};
 
-    const switchTab = tab => {
-      mPaneBot.classList.toggle('on', tab === 'bot');
-      mPaneLoot.classList.toggle('on', tab === 'loot');
-      mPaneShinra.classList.toggle('on', tab === 'shinra');
-      mPaneCraft.classList.toggle('on', tab === 'craft');
-      mTabBot.classList.toggle('on', tab === 'bot');
-      mTabLoot.classList.toggle('on', tab === 'loot');
-      mTabShinra.classList.toggle('on', tab === 'shinra');
-      mTabCraft.classList.toggle('on', tab === 'craft');
-      if (tab === 'shinra') renderShinraUI();
-      if (tab === 'craft') refreshCraftPanel();
+    const switchTab = tabName => {
+      mPaneBot.style.display = tabName === 'bot' ? 'block' : 'none';
+      mPaneLoot.style.display = tabName === 'loot' ? 'block' : 'none';
+      mPaneShinra.style.display = tabName === 'shinra' ? 'block' : 'none';
+      mPaneCraft.style.display = tabName === 'craft' ? 'block' : 'none';
+      mTabBot.classList.toggle('on', tabName === 'bot');
+      mTabLoot.classList.toggle('on', tabName === 'loot');
+      mTabShinra.classList.toggle('on', tabName === 'shinra');
+      mTabCraft.classList.toggle('on', tabName === 'craft');
+      if (tabName === 'shinra') renderShinraUI();
+      if (tabName === 'craft') refreshCraftPanel();
       centerPanel();
     };
     mTabBot.onclick = () => switchTab('bot');
@@ -1409,17 +1544,13 @@
     mTabShinra.onclick = () => switchTab('shinra');
     mTabCraft.onclick = () => switchTab('craft');
 
+    let craftRunning = false;
     let toggleAutoBot = () => {};
 
     const bindDrag = (el, isFab, onClick, onLongPress) => {
       let dragged = false, longPressed = false, sx = 0, sy = 0, ox = 0, oy = 0, pid = null, active = false, lpTimer = null;
       const isND = t => Boolean(t && t.closest && t.closest('[data-nodrag]'));
-      const clearLp = () => {
-        if (lpTimer) {
-          clearTimeout(lpTimer);
-          lpTimer = null;
-        }
-      };
+      const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
       const start = (cx, cy, e) => {
         if (isND(e.target)) return false;
         dragged = false; longPressed = false; active = true; sx = cx; sy = cy;
@@ -1453,10 +1584,7 @@
         active = false;
         try { if (pid !== null) el.releasePointerCapture?.(pid); } catch (x) {}
         pid = null;
-        if (dragged) {
-          clampActiveRect(isFab);
-          if (isFab) saveCfg();
-        }
+        if (dragged) { clampActiveRect(isFab); if (isFab) saveCfg(); }
         if (!dragged && !longPressed && onClick) onClick();
       };
       if (W.PointerEvent) {
@@ -1492,6 +1620,134 @@
     );
     D.getElementById('ac-min').onclick = () => { box.style.display = 'none'; fab.style.display = 'flex'; applyFabPos(); };
 
+    // ==================== 神羅天征分頁 UI 與控制 ====================
+    const srToggleBtn = D.getElementById('sr-toggle-btn');
+    const srAnchorBtn = D.getElementById('sr-anchor-btn');
+    const srStatusDesc = D.getElementById('sr-status-desc');
+    const srLinkBadge = D.getElementById('sr-link-badge');
+    const srDistVal = D.getElementById('sr-dist-val');
+    const srRingVal = D.getElementById('sr-ring-val');
+    const srWaveVal = D.getElementById('sr-wave-val');
+    const srFeedback = D.getElementById('sr-feedback');
+    const srModeBtns = Array.from(box.querySelectorAll('.ac-sr-mode'));
+
+    let srFbTimer = null;
+    const setSrFeedback = (msg, color = '#9f9') => {
+      if (!srFeedback) return;
+      srFeedback.style.color = color;
+      srFeedback.textContent = msg;
+      clearTimeout(srFbTimer);
+      srFbTimer = setTimeout(() => { if (srFeedback) srFeedback.textContent = ''; }, 2400);
+    };
+
+    const getModeLabel = m => (m === 'ring' ? '環繞模式' : m === 'wave' ? '層波模式' : '定點模式');
+
+    renderShinraUI = () => {
+      const { intervalMs } = getPullIntervalMs();
+      const actualText = shinraState.lastActualGapMs != null ? ` / 實測 ${shinraState.lastActualGapMs}ms` : '';
+      if (srLinkBadge) srLinkBadge.textContent = `${intervalMs}ms${actualText}`;
+      if (srToggleBtn) {
+        srToggleBtn.textContent = cfg.shinraAuto ? '關閉神羅天征 (運行中)' : '開啟神羅天征';
+        srToggleBtn.style.background = cfg.shinraAuto ? '#2e6b3e' : '#8c2d19';
+        srToggleBtn.style.borderColor = cfg.shinraAuto ? '#47a360' : '#c94a30';
+      }
+      if (srAnchorBtn) {
+        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '更新定點座標' : (cfg.shinraMode === 'ring' ? '立即環繞吸怪' : '重整層波群組');
+      }
+      srModeBtns.forEach(b => { b.classList.toggle('on', b.dataset.m === cfg.shinraMode); });
+      if (srDistVal) srDistVal.textContent = String(cfg.shinraAnchorDist);
+      if (srRingVal) srRingVal.textContent = String(cfg.shinraRingRadius);
+      if (srWaveVal) srWaveVal.textContent = String(cfg.shinraWaveBatch);
+      if (srStatusDesc) {
+        if (cfg.shinraMode === 'anchor') {
+          srStatusDesc.textContent = shinraState.anchor
+            ? `【定點模式】已鎖定座標 (${shinraState.anchor.x.toFixed(0)}, ${shinraState.anchor.y.toFixed(0)})，距離角色右側 ${cfg.shinraAnchorDist}`
+            : `【定點模式】尚未鎖定座標（首次吸怪或按「更新定點座標」將鎖定角色右側 ${cfg.shinraAnchorDist}）`;
+        } else if (cfg.shinraMode === 'ring') {
+          srStatusDesc.textContent = `【環繞模式】以角色為中心圍成圓圈（半徑距離 ${cfg.shinraRingRadius}，隨角色移動）`;
+        } else {
+          srStatusDesc.textContent = `【層波模式】每次抓取 ${cfg.shinraWaveBatch} 隻至外圈 500，既有群組依序往內推進（500→300→100）`;
+        }
+      }
+    };
+
+    let shinraTimer = null;
+    const scheduleNextPull = (immediate = false) => {
+      if (shinraTimer) { clearTimeout(shinraTimer); shinraTimer = null; }
+      const { intervalMs } = getPullIntervalMs();
+      const delay = immediate ? 0 : intervalMs;
+      shinraTimer = setTimeout(() => {
+        if (cfg.shinraAuto && inRunShinra()) {
+          const now = performance.now();
+          if (shinraState.lastPullTs > 0) shinraState.lastActualGapMs = Math.round(now - shinraState.lastPullTs);
+          shinraState.lastPullTs = now;
+          pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
+        } else {
+          shinraState.lastPullTs = 0;
+          shinraState.lastActualGapMs = null;
+        }
+        if (mPaneShinra.style.display !== 'none') renderShinraUI();
+        scheduleNextPull(false);
+      }, delay);
+    };
+
+    if (W.__acShinraTimer) clearTimeout(W.__acShinraTimer);
+    const wrapSchedule = (imm = false) => { scheduleNextPull(imm); W.__acShinraTimer = shinraTimer; };
+
+    srToggleBtn.onclick = () => {
+      cfg.shinraAuto = !cfg.shinraAuto;
+      shinraState.lastPullTs = 0;
+      shinraState.lastActualGapMs = null;
+      saveCfg();
+      if (cfg.shinraAuto) wrapSchedule(true);
+      renderShinraUI();
+      setSrFeedback(cfg.shinraAuto ? `已開啟自動神羅天征（${getModeLabel(cfg.shinraMode)}）` : '已關閉自動神羅天征', cfg.shinraAuto ? '#7fd8be' : '#f99');
+    };
+
+    srAnchorBtn.onclick = () => {
+      const w = getShinraWorld();
+      if (cfg.shinraMode === 'wave') {
+        resetWaveState();
+        const res = pullWaveInward(w, cfg.shinraWaveBatch, WAVE_TIERS);
+        renderShinraUI();
+        setSrFeedback(res.ready ? `已重整層波群組（目前吸取 ${res.pulled} 隻怪）` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
+        return;
+      }
+      if (cfg.shinraMode === 'ring') {
+        const res = pullRingAroundPlayer(w, cfg.shinraRingRadius);
+        renderShinraUI();
+        setSrFeedback(res.ready ? `已依半徑 ${cfg.shinraRingRadius} 環繞吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
+        return;
+      }
+      const res = pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true);
+      renderShinraUI();
+      setSrFeedback(res.ready ? `已更新定點座標 (${res.anchor.x.toFixed(0)}, ${res.anchor.y.toFixed(0)}) 並吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
+    };
+
+    srModeBtns.forEach(btnM => {
+      btnM.onclick = () => {
+        const next = btnM.dataset.m;
+        if (!['anchor', 'ring', 'wave'].includes(next)) return;
+        cfg.shinraMode = next;
+        if (next === 'wave') resetWaveState();
+        saveCfg();
+        if (cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
+        renderShinraUI();
+        setSrFeedback(`已切換為【${getModeLabel(next)}】`);
+      };
+    });
+
+    D.getElementById('sr-dist-dec').onclick = () => { cfg.shinraAnchorDist = Math.max(0, cfg.shinraAnchorDist - 50); saveCfg(); if (shinraState.anchor && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true); renderShinraUI(); };
+    D.getElementById('sr-dist-inc').onclick = () => { cfg.shinraAnchorDist = Math.min(2000, cfg.shinraAnchorDist + 50); saveCfg(); if (shinraState.anchor && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true); renderShinraUI(); };
+    D.getElementById('sr-ring-dec').onclick = () => { cfg.shinraRingRadius = Math.max(50, cfg.shinraRingRadius - 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false); renderShinraUI(); };
+    D.getElementById('sr-ring-inc').onclick = () => { cfg.shinraRingRadius = Math.min(2000, cfg.shinraRingRadius + 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false); renderShinraUI(); };
+    D.getElementById('sr-wave-dec').onclick = () => { cfg.shinraWaveBatch = Math.max(5, cfg.shinraWaveBatch - 5); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-wave-inc').onclick = () => { cfg.shinraWaveBatch = Math.min(200, cfg.shinraWaveBatch + 5); saveCfg(); renderShinraUI(); };
+
+    renderShinraUI();
+    wrapSchedule(false);
+
+    // ==================== 詞綴過濾 UI ====================
     const formatGroupText = grp => {
       const slotName = slotMeta[grp.slot]?.label || grp.slot;
       const mTag = grp.match === 'any' ? '任一:' : (grp.match === '2' || grp.match === '3') ? ('中' + grp.match + '條:') : '';
@@ -1508,28 +1764,17 @@
       const condTxt = [ethTxt, kwTxt, grpTxt].filter(Boolean).join(' OR ');
 
       if (fTip) {
-        if (!cfg.lootOn) {
-          fTip.style.color = '#aaa';
-          fTip.textContent = '拾取過濾：已暫停';
-        } else if (cfg.gearMode === 'all') {
-          fTip.style.color = '#9fd3ff';
-          fTip.textContent = '目前：裝備全吸（拉到腳邊，依遊戲設定進包／自動賣／忽略）';
-        } else if (condTxt) {
-          fTip.style.color = '#9f9';
-          fTip.textContent = '達標進包：' + condTxt + '（未達標全賣，火炬保留）';
-        } else {
-          fTip.style.color = '#f88';
-          fTip.textContent = '尚未設定條件，裝備將全部賣出（火炬保留）';
-        }
+        if (!cfg.lootOn) { fTip.style.color = '#aaa'; fTip.textContent = '拾取過濾：已暫停'; }
+        else if (cfg.gearMode === 'all') { fTip.style.color = '#9fd3ff'; fTip.textContent = '目前：裝備全吸（依玩家遊戲設定）'; }
+        else if (cfg.gearMode === 'usr') { fTip.style.color = '#a8f0cf'; fTip.textContent = '目前：只撿暗金 / 套裝 / 符文'; }
+        else if (condTxt) { fTip.style.color = '#9f9'; fTip.textContent = '達標進包：' + condTxt + '（未達標全賣，火炬保留）'; }
+        else { fTip.style.color = '#f88'; fTip.textContent = '尚未設定條件，裝備將全部賣出（火炬保留）'; }
       }
-
       if (!st) return;
       if (!cfg.lootOn) { st.textContent = '拾取過濾：已暫停'; return; }
-      if (cfg.gearMode === 'all') {
-        st.textContent = '裝備模式：裝備全吸 (依玩家遊戲設定)';
-      } else {
-        st.textContent = '裝備過濾：' + (condTxt || '無條件 (未達標全賣)');
-      }
+      if (cfg.gearMode === 'all') st.textContent = '裝備模式：裝備全吸 (依玩家遊戲設定)';
+      else if (cfg.gearMode === 'usr') st.textContent = '裝備模式：只撿暗金 / 套裝 / 符文';
+      else st.textContent = '裝備過濾：' + (condTxt || '無條件 (未達標全賣)');
     };
 
     const kwInp = D.getElementById('ac-kw-inp');
@@ -1538,17 +1783,10 @@
 
     const renderKwTags = () => {
       kwTags.innerHTML = cfg.nameKws.length
-        ? cfg.nameKws.map((k, i) =>
-            '<span class="ac-kw-tag"><span>' + esc(k) + '</span><span class="ac-kw-del" data-i="' + i + '">×</span></span>'
-          ).join('')
-        : '<span style="color:#999;font-size:0.84em;">尚未新增特定裝關鍵字</span>';
+        ? cfg.nameKws.map((k, i) => '<span class="ac-kw-tag"><span>' + esc(k) + '</span><span class="ac-kw-del" data-i="' + i + '">×</span></span>').join('')
+        : '<span style="color:#999;font-size:12px;">尚未新增特定裝關鍵字</span>';
       kwTags.querySelectorAll('.ac-kw-del').forEach(el => {
-        el.onclick = () => {
-          cfg.nameKws.splice(Number(el.dataset.i), 1);
-          renderKwTags();
-          updSt();
-          saveCfg();
-        };
+        el.onclick = () => { cfg.nameKws.splice(Number(el.dataset.i), 1); renderKwTags(); updSt(); saveCfg(); };
       });
     };
 
@@ -1560,9 +1798,7 @@
       cfg.nameKws.push(k);
       kwInp.value = '';
       kwDrop.style.display = 'none';
-      renderKwTags();
-      updSt();
-      saveCfg();
+      renderKwTags(); updSt(); saveCfg();
     };
 
     const renderKwSuggest = qRaw => {
@@ -1570,19 +1806,13 @@
       if (!q) { kwDrop.style.display = 'none'; return; }
       const terms = q.split(/\s+/).filter(Boolean);
       const pool = collectSuggestPool();
-      const hits = pool.filter(p => {
-        const hay = (p.en + ' ' + p.zh).toLowerCase();
-        return terms.every(t => hay.includes(t));
-      }).slice(0, 20);
+      const hits = pool.filter(p => terms.every(t => (p.en + ' ' + p.zh).toLowerCase().includes(t))).slice(0, 20);
       if (!hits.length) { kwDrop.style.display = 'none'; return; }
       kwDrop.innerHTML = hits.map(p =>
-        '<div class="ac-kw-opt" data-v="' + esc(p.zh || p.en) + '">' +
-        '<span>' + esc(p.zh || p.en) + '</span><span style="color:#aaa;">' + esc(p.zh && p.en ? p.en : '') + '</span></div>'
+        '<div class="ac-kw-opt" data-v="' + esc(p.zh || p.en) + '"><span>' + esc(p.zh || p.en) + '</span><span style="color:#aaa;">' + esc(p.zh && p.en ? p.en : '') + '</span></div>'
       ).join('');
       kwDrop.style.display = 'block';
-      kwDrop.querySelectorAll('.ac-kw-opt').forEach(el => {
-        el.onclick = () => addKw(el.dataset.v);
-      });
+      kwDrop.querySelectorAll('.ac-kw-opt').forEach(el => { el.onclick = () => addKw(el.dataset.v); });
     };
 
     D.getElementById('ac-kw-add').onclick = () => addKw(kwInp.value);
@@ -1601,15 +1831,9 @@
             '<div class="ac-grp-tag"><span style="word-break:break-all;">' + esc(formatGroupText(grp)) + '</span>' +
             '<span class="ac-kw-del ac-grp-del" data-i="' + i + '">×</span></div>'
           ).join('')
-        : '<span style="color:#999;font-size:0.84em;">尚未新增詞綴篩選組（勾選詞綴後按「新增篩選組」）</span>';
-
+        : '<span style="color:#999;font-size:12px;">尚未新增詞綴篩選組（勾選詞綴後按「新增篩選組」）</span>';
       grpTagsEl.querySelectorAll('.ac-grp-del').forEach(el => {
-        el.onclick = () => {
-          cfg.filterGroups.splice(Number(el.dataset.i), 1);
-          renderFilterGroups();
-          updSt();
-          saveCfg();
-        };
+        el.onclick = () => { cfg.filterGroups.splice(Number(el.dataset.i), 1); renderFilterGroups(); updSt(); saveCfg(); };
       });
     };
 
@@ -1687,9 +1911,9 @@
         const val = chk ? store[item.stat] : defV;
         return '<div class="ac-row">' +
           '<label><input type="checkbox" class="d2-afx-chk" data-g="' + grp + '" data-s="' + item.stat + '" ' + (chk ? 'checked' : '') + '> ' +
-          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + label + ' <span style="color:#ffd700;font-size:0.86em;">(頂:' + item.max + ')</span></span></label>' +
-          '<span style="color:#aaa;font-size:0.86em;margin:0 2px;flex-shrink:0;">>=</span>' +
-          '<input type="number" inputmode="numeric" class="d2-afx-val" data-g="' + grp + '" data-s="' + item.stat + '" value="' + val + '" style="width:50px;flex-shrink:0;color:#7fd;border-color:#555;"></div>';
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + label + ' <span style="color:#ffd700;font-size:12px;">(頂:' + item.max + ')</span></span></label>' +
+          '<span style="color:#aaa;font-size:12px;margin:0 2px;flex-shrink:0;">>=</span>' +
+          '<input type="number" inputmode="numeric" class="d2-afx-val" data-g="' + grp + '" data-s="' + item.stat + '" value="' + val + '" style="width:54px;flex-shrink:0;color:#7fd;border-color:#555;"></div>';
       };
 
       const preHtml = data.prefix.map(x => mkRow(x, 'pre')).join('');
@@ -1699,10 +1923,10 @@
         : '勾選條件須全部達標';
 
       boxA.innerHTML =
-        '<div style="color:#bbb;font-size:0.84em;margin-bottom:4px;">' + hint + '</div>' +
+        '<div style="color:#bbb;font-size:12px;margin-bottom:5px;">' + hint + '</div>' +
         '<div style="color:#ffd700;font-weight:bold;margin-bottom:3px;">[前綴] (' + data.prefix.length + '種)</div>' +
         (preHtml || '<div style="color:#888;">無符合詞綴</div>') +
-        '<div style="color:#7fd;font-weight:bold;margin:7px 0 3px;border-top:1px dashed #3a3a3a;padding-top:4px;">[後綴] (' + data.suffix.length + '種)</div>' +
+        '<div style="color:#7fd;font-weight:bold;margin:8px 0 3px;border-top:1px dashed #3a3a3a;padding-top:5px;">[後綴] (' + data.suffix.length + '種)</div>' +
         (sufHtml || '<div style="color:#888;">無符合詞綴</div>');
 
       boxA.querySelectorAll('.d2-afx-chk').forEach(el => {
@@ -1726,27 +1950,12 @@
     };
 
     const addFilterGroup = () => {
-      if (cfg.filterGroups.length >= 20) {
-        setStatus('詞綴篩選組最多 20 組');
-        return false;
-      }
+      if (cfg.filterGroups.length >= 20) { setStatus('詞綴篩選組最多 20 組'); return false; }
       const rules = allRules().map(([stat, min]) => ({ stat, min: Math.max(1, Number(min) || 1) }));
-      if (!rules.length) {
-        setStatus('請先勾選至少 1 個詞綴條件');
-        return false;
-      }
-      cfg.filterGroups.push({
-        slot: B.slot,
-        cls: B.cls,
-        match: B.match,
-        rules
-      });
-      B.pre = {};
-      B.suf = {};
-      renderAffixes();
-      renderFilterGroups();
-      updSt();
-      saveCfg();
+      if (!rules.length) { setStatus('請先勾選至少 1 個詞綴條件'); return false; }
+      cfg.filterGroups.push({ slot: B.slot, cls: B.cls, match: B.match, rules, maxMods: 0, pureOnly: false });
+      B.pre = {}; B.suf = {};
+      renderAffixes(); renderFilterGroups(); updSt(); saveCfg();
       setStatus('已新增篩選組 (' + cfg.filterGroups.length + '/20)');
       return true;
     };
@@ -1760,231 +1969,59 @@
     D.getElementById('d2-search').oninput = e => { B.search = e.target.value; renderAffixes(); };
     D.getElementById('d2-match').onchange = e => { B.match = e.target.value; renderAffixes(); saveCfg(); };
 
-    const syncGModeRadio = () => {
-      box.querySelectorAll('input[name="ac-gmode"]').forEach(el => { el.checked = el.value === cfg.gearMode; });
-    };
+    const syncGModeRadio = () => { box.querySelectorAll('input[name="ac-gmode"]').forEach(el => { el.checked = el.value === cfg.gearMode; }); };
 
     addGrpBtn.onclick = () => addFilterGroup();
     D.getElementById('d2-clear-b').onclick = () => { B.pre = {}; B.suf = {}; renderAffixes(); };
     D.getElementById('d2-apply-b').onclick = () => {
-      if (allRules().length > 0) {
-        if (cfg.filterGroups.length >= 20) {
-          setStatus('詞綴組已滿 20 組，未加入目前勾選');
-        } else {
-          addFilterGroup();
-        }
-      }
+      if (allRules().length > 0 && cfg.filterGroups.length < 20) addFilterGroup();
       cfg.lootOn = true;
       D.getElementById('ac-loot-on').checked = true;
       cfg.gearMode = 'filter';
       syncGModeRadio();
-      updSt();
-      saveCfg();
+      updSt(); saveCfg();
       switchTab('bot');
     };
     D.getElementById('ac-loot-on').onchange = e => { cfg.lootOn = e.target.checked; updSt(); saveCfg(); };
-    box.querySelectorAll('input[name="ac-gmode"]').forEach(el => {
-      el.onchange = () => { if (el.checked) { cfg.gearMode = el.value; updSt(); saveCfg(); } };
-    });
-    box.querySelectorAll('input[name="ac-mode"]').forEach(el => {
-      el.onchange = () => { if (el.checked) { cfg.mode = el.value; saveCfg(); } };
-    });
+    box.querySelectorAll('input[name="ac-gmode"]').forEach(el => { el.onchange = () => { if (el.checked) { cfg.gearMode = el.value; updSt(); saveCfg(); } }; });
+    box.querySelectorAll('input[name="ac-mode"]').forEach(el => { el.onchange = () => { if (el.checked) { cfg.mode = el.value; saveCfg(); } }; });
     D.getElementById('ac-floor').onchange = e => { cfg.replayFloor = Math.max(1, parseInt(e.target.value, 10) || 1); saveCfg(); };
     bkeyEl.onchange = () => { cfg.balanceKeys = bkeyEl.checked; saveCfg(); };
     autoOrganEl.onchange = () => { cfg.autoOrgan = autoOrganEl.checked; saveCfg(); };
     autoTristramEl.onchange = () => { cfg.autoTristram = autoTristramEl.checked; saveCfg(); };
+    stopFullEl.onchange = () => { cfg.stopOnFullInv = stopFullEl.checked; saveCfg(); };
     pickKoEl.onchange = () => { cfg.pickKeysOrgans = pickKoEl.checked; saveCfg(); };
-    cfg.pickCodex = true;
+    pickCodexEl.onchange = () => { cfg.pickCodex = pickCodexEl.checked; saveCfg(); };
     keepEthEl.onchange = () => { cfg.keepEthereal = keepEthEl.checked; updSt(); saveCfg(); };
     chestEl.onchange = () => { cfg.autoChest = chestEl.checked; saveCfg(); };
     lowEl.onchange = () => { cfg.lowPower = lowEl.checked; applyLowPower(); saveCfg(); };
     apEl.onchange = () => { cfg.antiPause = apEl.checked; saveCfg(); };
+
     const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const isVis = el => Boolean(el && el.offsetParent !== null && !el.closest('#ac-wrap'));
 
-    // ==================== 神羅天征分頁 UI 與控制 ====================
-    const srToggleBtn = D.getElementById('sr-toggle-btn');
-    const srAnchorBtn = D.getElementById('sr-anchor-btn');
-    const srStatusDesc = D.getElementById('sr-status-desc');
-    const srLinkBadge = D.getElementById('sr-link-badge');
-    const srDistVal = D.getElementById('sr-dist-val');
-    const srRingVal = D.getElementById('sr-ring-val');
-    const srWaveVal = D.getElementById('sr-wave-val');
-    const srFeedback = D.getElementById('sr-feedback');
-    const srModeBtns = Array.from(box.querySelectorAll('.ac-sr-mode'));
-
-    let srFbTimer = null;
-    const setSrFeedback = (msg, color = '#9f9') => {
-      if (!srFeedback) return;
-      srFeedback.style.color = color;
-      srFeedback.textContent = msg;
-      clearTimeout(srFbTimer);
-      srFbTimer = setTimeout(() => { if (srFeedback) srFeedback.textContent = ''; }, 2400);
-    };
-
-    const getModeLabel = m => (m === 'ring' ? '環繞模式' : m === 'wave' ? '層波模式' : '定點模式');
-
-    renderShinraUI = () => {
-      const { intervalMs } = getPullIntervalMs();
-      const actualText = shinraState.lastActualGapMs != null ? ` / 實測 ${shinraState.lastActualGapMs}ms` : '';
-      if (srLinkBadge) srLinkBadge.textContent = `${intervalMs}ms${actualText}`;
-      if (srToggleBtn) {
-        srToggleBtn.textContent = cfg.shinraAuto ? '關閉神羅天征 (運行中)' : '開啟神羅天征';
-        srToggleBtn.style.background = cfg.shinraAuto ? '#2e6b3e' : '#8c2d19';
-        srToggleBtn.style.borderColor = cfg.shinraAuto ? '#47a360' : '#c94a30';
-      }
-      if (srAnchorBtn) {
-        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '更新定點' : (cfg.shinraMode === 'ring' ? '立即環繞' : '重整層波');
-      }
-      srModeBtns.forEach(b => b.classList.toggle('on', b.dataset.m === cfg.shinraMode));
-      if (srDistVal) srDistVal.textContent = String(cfg.shinraAnchorDist);
-      if (srRingVal) srRingVal.textContent = String(cfg.shinraRingRadius);
-      if (srWaveVal) srWaveVal.textContent = String(cfg.shinraWaveBatch);
-      if (srStatusDesc) {
-        if (cfg.shinraMode === 'anchor') {
-          srStatusDesc.textContent = shinraState.anchor
-            ? `【定點模式】已鎖定座標 (${shinraState.anchor.x.toFixed(0)}, ${shinraState.anchor.y.toFixed(0)})，距離角色右側 ${cfg.shinraAnchorDist}`
-            : `【定點模式】尚未鎖定座標（首次吸怪或按「更新定點」將鎖定角色右側 ${cfg.shinraAnchorDist}）`;
-        } else if (cfg.shinraMode === 'ring') {
-          srStatusDesc.textContent = `【環繞模式】以角色為中心圍成圓圈（半徑距離 ${cfg.shinraRingRadius}，隨角色移動）`;
-        } else {
-          srStatusDesc.textContent = `【層波模式】每次抓取 ${cfg.shinraWaveBatch} 隻至外圈 500，既有群組依序往內推進（500→300→100）`;
-        }
-      }
-    };
-
-    let shinraTimer = null;
-    const scheduleNextPull = (immediate = false) => {
-      if (shinraTimer) {
-        clearTimeout(shinraTimer);
-        shinraTimer = null;
-      }
-      const { intervalMs } = getPullIntervalMs();
-      const delay = immediate ? 0 : intervalMs;
-      shinraTimer = setTimeout(() => {
-        if (cfg.shinraAuto && inRunShinra() && !getBlockedMode(G())) {
-          const now = performance.now();
-          if (shinraState.lastPullTs > 0) shinraState.lastActualGapMs = Math.round(now - shinraState.lastPullTs);
-          shinraState.lastPullTs = now;
-          pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
-        } else {
-          shinraState.lastPullTs = 0;
-          shinraState.lastActualGapMs = null;
-        }
-        if (mPaneShinra.classList.contains('on')) renderShinraUI();
-        scheduleNextPull(false);
-        W.__acShinraTimer = shinraTimer;
-      }, delay);
-      W.__acShinraTimer = shinraTimer;
-    };
-
-    if (W.__acShinraTimer) clearTimeout(W.__acShinraTimer);
-
-    srToggleBtn.onclick = () => {
-      cfg.shinraAuto = !cfg.shinraAuto;
-      shinraState.lastPullTs = 0;
-      shinraState.lastActualGapMs = null;
-      saveCfg();
-      if (cfg.shinraAuto) scheduleNextPull(true);
-      renderShinraUI();
-      setSrFeedback(cfg.shinraAuto ? `已開啟自動神羅天征（${getModeLabel(cfg.shinraMode)}）` : '已關閉自動神羅天征', cfg.shinraAuto ? '#7fd8be' : '#f99');
-    };
-
-    srAnchorBtn.onclick = () => {
-      const w = getShinraWorld();
-      if (cfg.shinraMode === 'wave') {
-        resetWaveState();
-        const res = pullWaveInward(w, cfg.shinraWaveBatch, WAVE_TIERS);
-        renderShinraUI();
-        setSrFeedback(res.ready ? `已重整層波群組（目前吸取 ${res.pulled} 隻怪）` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
-        return;
-      }
-      if (cfg.shinraMode === 'ring') {
-        const res = pullRingAroundPlayer(w, cfg.shinraRingRadius);
-        renderShinraUI();
-        setSrFeedback(res.ready ? `已依半徑 ${cfg.shinraRingRadius} 環繞吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
-        return;
-      }
-      const res = pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true);
-      renderShinraUI();
-      setSrFeedback(res.ready ? `已更新定點座標 (${res.anchor.x.toFixed(0)}, ${res.anchor.y.toFixed(0)}) 並吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
-    };
-
-    srModeBtns.forEach(btnM => {
-      btnM.onclick = () => {
-        const next = btnM.dataset.m;
-        if (!['anchor', 'ring', 'wave'].includes(next)) return;
-        cfg.shinraMode = next;
-        if (next === 'wave') resetWaveState();
-        saveCfg();
-        if (cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
-        renderShinraUI();
-        setSrFeedback(`已切換為【${getModeLabel(next)}】`);
-      };
-    });
-
-    D.getElementById('sr-dist-dec').onclick = () => {
-      cfg.shinraAnchorDist = Math.max(0, cfg.shinraAnchorDist - 50);
-      saveCfg();
-      if (shinraState.anchor && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true);
-      renderShinraUI();
-    };
-    D.getElementById('sr-dist-inc').onclick = () => {
-      cfg.shinraAnchorDist = Math.min(2000, cfg.shinraAnchorDist + 50);
-      saveCfg();
-      if (shinraState.anchor && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true);
-      renderShinraUI();
-    };
-    D.getElementById('sr-ring-dec').onclick = () => {
-      cfg.shinraRingRadius = Math.max(50, cfg.shinraRingRadius - 50);
-      saveCfg();
-      if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
-      renderShinraUI();
-    };
-    D.getElementById('sr-ring-inc').onclick = () => {
-      cfg.shinraRingRadius = Math.min(2000, cfg.shinraRingRadius + 50);
-      saveCfg();
-      if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
-      renderShinraUI();
-    };
-    D.getElementById('sr-wave-dec').onclick = () => {
-      cfg.shinraWaveBatch = Math.max(5, cfg.shinraWaveBatch - 5);
-      saveCfg();
-      renderShinraUI();
-    };
-    D.getElementById('sr-wave-inc').onclick = () => {
-      cfg.shinraWaveBatch = Math.min(200, cfg.shinraWaveBatch + 5);
-      saveCfg();
-      renderShinraUI();
-    };
-
-    renderShinraUI();
-    scheduleNextPull(false);
-
-    /* ====== 恰西自動打造 (工欲善其事) 模組 ====== */
+    // ==================== 洽西自動打造模組 ====================
     const crEssEl = D.getElementById('ac-cr-ess');
     const crReloadEl = D.getElementById('ac-cr-reload');
     const crClsEl = D.getElementById('ac-cr-cls');
     const crSlotEl = D.getElementById('ac-cr-slot');
-    const crBasesEl = D.getElementById('ac-cr-bases');
+    const crBaseToggleEl = D.getElementById('ac-cr-base-toggle');
+    const crBaseLblEl = D.getElementById('ac-cr-base-lbl');
     const crBaseCntEl = D.getElementById('ac-cr-base-cnt');
+    const crBasesEl = D.getElementById('ac-cr-bases');
     const crWantCntEl = D.getElementById('ac-cr-want-cnt');
-    const crSearchEl = D.getElementById('ac-cr-search');
     const crClearEl = D.getElementById('ac-cr-clear');
     const crAffixesEl = D.getElementById('ac-cr-affixes');
-    const crBansEl = D.getElementById('ac-cr-bans');
-    const crBRerollEl = D.getElementById('ac-cr-breroll');
-    const crMRerollEl = D.getElementById('ac-cr-mreroll');
+    const crEssOptsEl = D.getElementById('ac-cr-ess-opts');
+    const crRerollEl = D.getElementById('ac-cr-reroll');
     const crRhEl = D.getElementById('ac-cr-rh');
-    const crRdEl = D.getElementById('ac-cr-rd');
     const crRaiseEl = D.getElementById('ac-cr-raise');
-    const crRefillEl = D.getElementById('ac-cr-refill');
-    const crMissEl = D.getElementById('ac-cr-miss');
-    const crRunsEl = D.getElementById('ac-cr-runs');
-    const crAfterEl = D.getElementById('ac-cr-after');
+    const crRdEl = D.getElementById('ac-cr-rd');
+    const crStopHitEl = D.getElementById('ac-cr-stophit');
+    const crSellEmptyEl = D.getElementById('ac-cr-sellempty');
     const crBtnEl = D.getElementById('ac-cr-btn');
     const crLogEl = D.getElementById('ac-cr-log');
 
-    let craftRunning = false;
     const craftLogs = [];
     const pushCraftLog = (msg, color = '#ccc') => {
       const tm = new Date().toTimeString().slice(0, 8);
@@ -2004,45 +2041,15 @@
     W.__acCraftStop = () => syncCraftBtnUi(false);
 
     const waitCraft = async ms => {
-      for (let t = 0; t < ms && craftRunning; t += 200) {
-        await sleep(Math.min(200, ms - t));
-      }
+      for (let t = 0; t < ms && craftRunning; t += 200) await sleep(Math.min(200, ms - t));
     };
 
-    const craftHandicapOpts = [
-      ['noBelt', '禁腰帶藥水'],
-      ['smiths', '格里斯/海法斯特助陣'],
-      ['damage', '降我方傷害'],
-      ['fcr', '降施法速度'],
-      ['ias', '降攻擊速度'],
-      ['resist', '降全抗'],
-      ['regen', '降生命恢復'],
-      ['healing', '降治療'],
-      ['speed', '降跑速'],
-      ['monsters', '增怪數量'],
-      ['monsterDamage', '增怪傷害'],
-      ['monsterLife', '增怪生命'],
-      ['packs', '增菁英群'],
-      ['aura', '頭目靈氣'],
-      ['eliteAffix', '增菁英詞綴']
-    ];
-
-    const renderCraftBans = () => {
-      crBansEl.innerHTML = craftHandicapOpts.map(([id, nm]) => {
-        const chk = cfg.craft.banHandicaps.includes(id);
-        return '<label class="ac-inl" style="font-size:0.86em;"><input type="checkbox" class="ac-cr-ban" data-id="' + id + '" ' + (chk ? 'checked' : '') + '> ' + esc(nm) + '</label>';
-      }).join('');
-      crBansEl.querySelectorAll('.ac-cr-ban').forEach(el => {
-        el.onchange = () => {
-          const s = new Set(cfg.craft.banHandicaps);
-          if (el.checked) s.add(el.dataset.id);
-          else s.delete(el.dataset.id);
-          cfg.craft.banHandicaps = Array.from(s);
-          saveCfg();
-        };
-      });
+    crBaseToggleEl.onclick = () => {
+      const open = crBasesEl.style.display === 'none' || !crBasesEl.style.display;
+      crBasesEl.style.display = open ? 'flex' : 'none';
+      crBaseLblEl.textContent = (open ? '▼ ' : '▶ ') + '指定特定底材（預設全接受）';
+      centerPanel();
     };
-    renderCraftBans();
 
     const getCraftEssences = cur => {
       let hatred = 0, destruction = 0;
@@ -2071,16 +2078,11 @@
       } catch (e) {}
       if (!uArt) {
         try {
-          D.querySelectorAll('script[src]').forEach(s => {
-            if (s.src && /\/itemArt-[^/?]+\.js/.test(s.src)) uArt = s.src;
-          });
+          D.querySelectorAll('script[src]').forEach(s => { if (s.src && /\/itemArt-[^/?]+\.js/.test(s.src)) uArt = s.src; });
         } catch (e) {}
       }
       if (!uArt) return null;
-      try {
-        cachedItemArt = await import(uArt);
-        return cachedItemArt;
-      } catch (e) { return null; }
+      try { cachedItemArt = await import(uArt); return cachedItemArt; } catch (e) { return null; }
     };
 
     let cachedZhDict = null;
@@ -2095,9 +2097,7 @@
       } catch (e) {}
       if (!uZh) {
         try {
-          D.querySelectorAll('script[src]').forEach(s => {
-            if (s.src && /\/zh-TW-[^/?]+\.js/.test(s.src)) uZh = s.src;
-          });
+          D.querySelectorAll('script[src]').forEach(s => { if (s.src && /\/zh-TW-[^/?]+\.js/.test(s.src)) uZh = s.src; });
         } catch (e) {}
       }
       if (!uZh) return null;
@@ -2157,9 +2157,7 @@
             if (parts.length) txt = parts.join(' / ');
           }
         }
-        if (!txt && mods.length) {
-          txt = mods.map(m => zhOf(m.stat) + ' ' + m.value).join(' / ');
-        }
+        if (!txt && mods.length) txt = mods.map(m => zhOf(m.stat) + ' ' + m.value).join(' / ');
       } catch (e) {}
       if (!txt && Array.isArray(aff.stats)) {
         txt = aff.stats.map(s => zhOf(resolveSpecialStat(s.stat, s.param)) + ' ' + (s.max ?? '')).join(' / ');
@@ -2171,56 +2169,32 @@
     let currentCraftAffixes = [];
 
     const renderCraftAffixList = () => {
-      const kw = (crSearchEl.value || '').trim().toLowerCase();
       const wanted = cfg.craft.wanted || {};
-      const wantCnt = Object.keys(wanted).length;
+      const wantCnt = Object.keys(wanted).filter(k => wanted[k]).length;
       crWantCntEl.textContent = '已選: ' + wantCnt;
-
-      if (!currentCraftAffixes.length) {
-        crAffixesEl.innerHTML = '<div style="color:#888;font-size:0.84em;">此部位暫無可用詞綴</div>';
-        return;
-      }
-
+      if (!currentCraftAffixes.length) { crAffixesEl.innerHTML = '<div style="color:#888;font-size:12px;">此部位暫無可用詞綴</div>'; return; }
       const rows = [];
       for (let i = 0; i < currentCraftAffixes.length; i++) {
         const it = currentCraftAffixes[i];
-        if (kw && !it.searchHay.includes(kw)) continue;
-        const w = Number(wanted[it.key]) || 0;
-        const chk = w > 0;
+        const chk = Boolean(wanted[it.key]);
         const tagCol = it.kind === 'unique' ? '#ffd700' : it.kind === 'socket' ? '#c084fc' : it.kind === 'recipe' ? '#fb7185' : '#7fd8be';
         const tagTxt = it.kind === 'unique' ? '[暗金]' : it.kind === 'socket' ? '[打孔]' : it.kind === 'recipe' ? '[配方]' : '[一般]';
         rows.push(
-          '<div class="ac-row">' +
-          '<label><input type="checkbox" class="ac-cr-achk" data-k="' + esc(it.key) + '" ' + (chk ? 'checked' : '') + '> ' +
-          '<span style="color:' + tagCol + ';font-size:0.8em;flex-shrink:0;">' + tagTxt + '</span>' +
+          '<div class="ac-row"><label><input type="checkbox" class="ac-cr-achk" data-k="' + esc(it.key) + '" ' + (chk ? 'checked' : '') + '> ' +
+          '<span style="color:' + tagCol + ';font-size:11px;flex-shrink:0;">' + tagTxt + '</span>' +
           '<span style="overflow:hidden;text-overflow:ellipsis;" title="' + esc(it.fromTxt) + '">' + esc(it.label) +
-          (it.fromTxt ? (' <span style="color:#999;font-size:0.8em;">(' + esc(it.fromTxt) + ')</span>') : '') + '</span></label>' +
-          '<span style="color:#aaa;font-size:0.8em;flex-shrink:0;">權重</span>' +
-          '<input type="number" inputmode="numeric" min="1" max="99" class="ac-cr-aval" data-k="' + esc(it.key) + '" value="' + (chk ? w : it.defW) + '" style="width:42px;flex-shrink:0;color:#ffd700;"></div>'
+          (it.fromTxt ? (' <span style="color:#999;font-size:11px;">(' + esc(it.fromTxt) + ')</span>') : '') + '</span></label></div>'
         );
       }
-      crAffixesEl.innerHTML = rows.length ? rows.join('') : '<div style="color:#888;font-size:0.84em;">無符合搜尋的詞綴</div>';
-
+      crAffixesEl.innerHTML = rows.join('');
       crAffixesEl.querySelectorAll('.ac-cr-achk').forEach(el => {
         el.onchange = () => {
           const k = el.dataset.k;
-          const inp = crAffixesEl.querySelector('.ac-cr-aval[data-k="' + k.replace(/"/g, '\\"') + '"]');
-          if (el.checked) cfg.craft.wanted[k] = Math.max(1, parseInt(inp?.value, 10) || 1);
+          if (el.checked) cfg.craft.wanted[k] = 1;
           else delete cfg.craft.wanted[k];
-          crWantCntEl.textContent = '已選: ' + Object.keys(cfg.craft.wanted).length;
+          crWantCntEl.textContent = '已選: ' + Object.keys(cfg.craft.wanted).filter(x => cfg.craft.wanted[x]).length;
           saveCfg();
         };
-      });
-      crAffixesEl.querySelectorAll('.ac-cr-aval').forEach(inp => {
-        const sync = () => {
-          const k = inp.dataset.k;
-          if (cfg.craft.wanted[k] !== undefined) {
-            cfg.craft.wanted[k] = Math.max(1, parseInt(inp.value, 10) || 1);
-            saveCfg();
-          }
-        };
-        inp.oninput = sync;
-        inp.onchange = sync;
       });
     };
 
@@ -2228,13 +2202,11 @@
       const cur = G();
       const ess = getCraftEssences(cur);
       crEssEl.textContent = '憎恨:' + ess.hatred + ' | 毀滅:' + ess.destruction;
-
       const [aMod, zhDict] = await Promise.all([loadItemArtMod(), loadZhDictMod()]);
       if (!aMod || typeof aMod.di !== 'function' || typeof aMod.pi !== 'function') {
-        crBasesEl.innerHTML = '<span style="color:#f88;font-size:0.84em;">無法載入遊戲詞綴模組</span>';
+        crBasesEl.innerHTML = '<span style="color:#f88;font-size:12px;">無法載入遊戲詞綴模組</span>';
         return;
       }
-
       const cls = cfg.craft.cls || 'paladin';
       const slot = cfg.craft.slot || 'body';
       const allBases = aMod.di(cls) || [];
@@ -2243,31 +2215,24 @@
         const bs = allBases[i];
         const bInfo = aMod.b?.(bs);
         const sl = normCraftSlot(bInfo?.type);
-        if (slot === 'all' || sl === slot) {
-          slotBases.push({ bs, itype: bInfo?.itype || sl, type: bInfo?.type || sl, label: getBaseZh(bs, bInfo?.type) });
-        }
+        if (slot === 'all' || sl === slot) slotBases.push({ bs, itype: bInfo?.itype || sl, type: bInfo?.type || sl, label: getBaseZh(bs, bInfo?.type) });
       }
-
       const selBases = new Set(cfg.craft.bases || []);
-      crBaseCntEl.textContent = '已選: ' + slotBases.filter(x => selBases.has(x.bs)).length;
+      const selCnt = slotBases.filter(x => selBases.has(x.bs)).length;
+      crBaseCntEl.textContent = selCnt > 0 ? ('已指定 ' + selCnt + ' 種') : '未指定';
+      crBaseCntEl.style.color = selCnt > 0 ? '#ffd700' : '#999';
       crBasesEl.innerHTML = slotBases.length
-        ? slotBases.map(x => {
-            const chk = selBases.has(x.bs);
-            return '<label class="ac-inl" style="font-size:0.86em;"><input type="checkbox" class="ac-cr-bchk" data-b="' + esc(x.bs) + '" ' + (chk ? 'checked' : '') + '> ' + esc(x.label) + '</label>';
-          }).join('')
-        : '<span style="color:#888;font-size:0.84em;">此部位無可用底材</span>';
-
+        ? slotBases.map(x => '<label class="ac-inl" style="font-size:12px;"><input type="checkbox" class="ac-cr-bchk" data-b="' + esc(x.bs) + '" ' + (selBases.has(x.bs) ? 'checked' : '') + '> ' + esc(x.label) + '</label>').join('')
+        : '<span style="color:#888;font-size:12px;">此部位無可用底材</span>';
       crBasesEl.querySelectorAll('.ac-cr-bchk').forEach(el => {
         el.onchange = () => {
           const s = new Set(cfg.craft.bases || []);
           if (el.checked) s.add(el.dataset.b);
           else s.delete(el.dataset.b);
           cfg.craft.bases = Array.from(s);
-          saveCfg();
-          refreshCraftPanel();
+          saveCfg(); refreshCraftPanel();
         };
       });
-
       const chosenInSlot = slotBases.filter(x => selBases.has(x.bs));
       const poolSrc = chosenInSlot.length ? chosenInSlot : slotBases;
       const sampleBases = [];
@@ -2280,14 +2245,8 @@
           if (sampleBases.length >= 16) break;
         }
       }
-
       const cKey = cls + '|' + slot + '|' + sampleBases.map(x => x.bs).join(',');
-      if (craftCatalogCache.has(cKey)) {
-        currentCraftAffixes = craftCatalogCache.get(cKey);
-        renderCraftAffixList();
-        return;
-      }
-
+      if (craftCatalogCache.has(cKey)) { currentCraftAffixes = craftCatalogCache.get(cKey); renderCraftAffixList(); return; }
       const affMap = new Map();
       for (let i = 0; i < sampleBases.length; i++) {
         const sb = sampleBases[i];
@@ -2295,22 +2254,11 @@
         for (let j = 0; j < list.length; j++) {
           const aff = list[j];
           if (!aff || !aff.key || affMap.has(aff.key)) continue;
-          const label = craftAffixLabel(aMod, aff, sb.type);
           const fromTxt = Array.isArray(aff.from) && aff.from.length
-            ? aff.from.slice(0, 2).map(fn => (zhDict && zhDict[fn]) || lookupZhByName(fn, true) || fn).join('/')
-            : '';
-          const defW = aff.kind === 'unique' ? 5 : aff.kind === 'socket' ? 4 : 2;
-          affMap.set(aff.key, {
-            key: aff.key,
-            kind: aff.kind || 'affix',
-            label,
-            fromTxt,
-            defW,
-            searchHay: (label + ' ' + aff.key + ' ' + fromTxt + ' ' + (Array.isArray(aff.from) ? aff.from.join(' ') : '')).toLowerCase()
-          });
+            ? aff.from.slice(0, 2).map(fn => (zhDict && zhDict[fn]) || lookupZhByName(fn, true) || fn).join('/') : '';
+          affMap.set(aff.key, { key: aff.key, kind: aff.kind || 'affix', label: craftAffixLabel(aMod, aff, sb.type), fromTxt });
         }
       }
-
       const order = { unique: 0, socket: 1, recipe: 2, affix: 3 };
       currentCraftAffixes = Array.from(affMap.values()).sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
       craftCatalogCache.set(cKey, currentCraftAffixes);
@@ -2320,25 +2268,107 @@
     crReloadEl.onclick = () => { craftCatalogCache.clear(); refreshCraftPanel(); centerPanel(); };
     crClsEl.onchange = () => { cfg.craft.cls = crClsEl.value; cfg.craft.bases = []; saveCfg(); refreshCraftPanel(); };
     crSlotEl.onchange = () => { cfg.craft.slot = crSlotEl.value; cfg.craft.bases = []; saveCfg(); refreshCraftPanel(); };
-    crSearchEl.oninput = () => renderCraftAffixList();
     crClearEl.onclick = () => { cfg.craft.wanted = {}; saveCfg(); renderCraftAffixList(); };
-    crBRerollEl.onchange = () => { cfg.craft.baseRerollMax = Math.max(0, Math.min(20, parseInt(crBRerollEl.value, 10) || 0)); crBRerollEl.value = cfg.craft.baseRerollMax; saveCfg(); };
-    crMRerollEl.onchange = () => { cfg.craft.modRerollMax = Math.max(0, Math.min(30, parseInt(crMRerollEl.value, 10) || 0)); crMRerollEl.value = cfg.craft.modRerollMax; saveCfg(); };
+    mPaneCraft.querySelectorAll('input[name="ac-cr-mode"]').forEach(r => {
+      r.onchange = () => { if (!r.checked) return; cfg.craft.mode = r.value === 'craft' ? 'craft' : 'farm'; crEssOptsEl.style.opacity = cfg.craft.mode === 'craft' ? '1' : '0.5'; saveCfg(); };
+    });
+    crRerollEl.onchange = () => { cfg.craft.useReroll = crRerollEl.checked; saveCfg(); };
     crRhEl.onchange = () => { cfg.craft.reserveHatred = Math.max(0, parseInt(crRhEl.value, 10) || 0); crRhEl.value = cfg.craft.reserveHatred; saveCfg(); };
+    crRaiseEl.onchange = () => { cfg.craft.useRaise = crRaiseEl.checked; saveCfg(); };
     crRdEl.onchange = () => { cfg.craft.reserveDestruct = Math.max(0, parseInt(crRdEl.value, 10) || 0); crRdEl.value = cfg.craft.reserveDestruct; saveCfg(); };
-    crRaiseEl.onchange = () => { cfg.craft.autoRaise = crRaiseEl.checked; saveCfg(); };
-    crRefillEl.onchange = () => { cfg.craft.refillEssence = crRefillEl.checked; saveCfg(); };
-    crMissEl.onchange = () => { cfg.craft.missSlotAction = crMissEl.value === 'exit' ? 'exit' : 'smith'; saveCfg(); };
-    crRunsEl.onchange = () => { cfg.craft.maxRuns = Math.max(1, Math.min(99, parseInt(crRunsEl.value, 10) || 1)); crRunsEl.value = cfg.craft.maxRuns; saveCfg(); };
-    crAfterEl.onchange = () => { cfg.craft.afterAction = crAfterEl.value === 'again' ? 'again' : 'home'; saveCfg(); };
+    crStopHitEl.onchange = () => { cfg.craft.stopOnHit = crStopHitEl.checked; saveCfg(); };
+    crSellEmptyEl.onchange = () => { cfg.craft.sellEmptyCraft = crSellEmptyEl.checked; saveCfg(); };
+
+    const isEmptyCraftItem = it => {
+      if (!it || typeof it !== 'object' || it.rarity !== 'crafted') return false;
+      if (Array.isArray(it.craft?.lines)) return it.craft.lines.length === 0;
+      const noStats = !Array.isArray(it.stats) || it.stats.length === 0;
+      const noMods = !Array.isArray(it.mods) || it.mods.every(m => m && m.implicit);
+      return noStats && noMods;
+    };
+
+    const hasUnclaimedCraft = (cur, clsId) => {
+      if (!cur || !cur.craftWaitingNote?.()) return false;
+      const cState = cur.save?.crafts?.[clsId];
+      if (!cState) return true;
+      if (cState.claimed) return false;
+      return Boolean(cState.won || (Array.isArray(cState.steps) && cState.steps.length > 0));
+    };
+
+    const cleanEmptyCraftItems = async (cur, clsId, skipIds) => {
+      if (!cfg.craft.sellEmptyCraft || !cur || typeof cur.act !== 'function') return 0;
+      let soldCnt = 0;
+      for (let guard = 0; guard < 30 && craftRunning; guard++) {
+        const inv = cur.save?.inventoryByClass?.[clsId];
+        if (!Array.isArray(inv)) break;
+        const target = inv.find(it => isEmptyCraftItem(it) && it.id && !skipIds.has(it.id));
+        if (!target) break;
+        let done = false;
+        const res = cur.act({ kind: 'sell', cls: clsId, item: target.id }, () => { done = true; });
+        if (res?.ok) {
+          soldCnt++;
+          try { if (res.done) cur.sold?.(target, res.done.price, res.done.soj, clsId); } catch (e) {}
+          await waitCraft(120);
+        } else if (res?.error === 'pending') {
+          for (let w = 0; w < 20 && craftRunning && !done; w++) await waitCraft(150);
+          const stillInBag = (cur.save?.inventoryByClass?.[clsId] || []).some(x => x && x.id === target.id);
+          if (!stillInBag) soldCnt++;
+          else skipIds.add(target.id);
+        } else {
+          skipIds.add(target.id);
+        }
+      }
+      if (soldCnt > 0) pushCraftLog('已自動賣出 ' + soldCnt + ' 件空詞綴打造裝', '#9fd3ff');
+      return soldCnt;
+    };
+
+    const autoResume = cur => {
+      if (!cfg.antiPause || !cur) return false;
+      if (cur.state === 'playing') {
+        const btns = D.querySelectorAll('button,div,span,a,[role="button"]');
+        for (let i = 0; i < btns.length; i++) {
+          const el = btns[i];
+          if (isVis(el) && el.children.length === 0) {
+            const txt = (el.textContent || '').trim();
+            if (/^(繼續|繼續遊戲|返回遊戲|继续|继续游戏|Resume|Continue)$/i.test(txt)) {
+              setStatus('自動按繼續遊戲...');
+              el.click();
+              return true;
+            }
+          }
+        }
+      }
+      const isPaused = cur.state === 'paused' || cur.stateNow === 'paused' || Boolean(cur.paused) || Boolean(cur.world?.paused);
+      if (!isPaused) return false;
+      setStatus('解除遊戲暫停...');
+      try {
+        if (typeof cur.resume === 'function') cur.resume();
+        if (cur.state === 'paused' && typeof cur.frontend?.actions?.resume === 'function') cur.frontend.actions.resume();
+      } catch (e) {}
+      if (cur.state === 'paused' || cur.stateNow === 'paused') {
+        try { cur.paused = false; if (cur.world) cur.world.paused = false; } catch (e) {}
+      }
+      return true;
+    };
 
     const runAutoCraft = async () => {
-      let runsDone = 0;
-      let baseRerolls = 0;
-      let modRerolls = 0;
-      let isRefillRun = false;
-      let abortRunBySmith = false;
+      let runsDone = 0, runBaseOk = false, runAffixHits = 0, isRefillRun = false, abortRunBySmith = false, stopAtCamp = false, claimRetry = 0;
+      const sellSkipIds = new Set();
       const [aMod] = await Promise.all([loadItemArtMod(), loadZhDictMod()]);
+      if (!currentCraftAffixes.length) await refreshCraftPanel();
+      const kindMap = new Map(currentCraftAffixes.map(x => [x.key, x.kind]));
+      const getGoalFlags = () => {
+        const hasAffix = Object.keys(cfg.craft.wanted || {}).some(k => cfg.craft.wanted[k]);
+        const hasBase = (cfg.craft.bases || []).length > 0;
+        return { hasAffix, hasBase, baseOnlyRush: Boolean(cfg.craft.mode === 'craft' && hasBase && !hasAffix) };
+      };
+      const checkEssLow = ess => {
+        const gf = getGoalFlags();
+        return Boolean(
+          (cfg.craft.useReroll && (gf.hasAffix || gf.hasBase) && ess.hatred < cfg.craft.reserveHatred) ||
+          (cfg.craft.useRaise && gf.hasAffix && ess.destruction < cfg.craft.reserveDestruct)
+        );
+      };
       try {
         while (craftRunning) {
           const cur = G();
@@ -2349,37 +2379,41 @@
           if (autoResume(cur)) { await waitCraft(300); continue; }
 
           if (cur.state === 'town' || cur.state === 'camp') {
-            if (cur.craftCollect && cur.craftWaitingNote?.()) {
+            const clsId = cur.kit?.id || cur.world?.player?.cls || cfg.craft.cls || 'barbarian';
+            await cleanEmptyCraftItems(cur, clsId, sellSkipIds);
+            if (!craftRunning) break;
+            if (cur.craftCollecting) { await waitCraft(400); continue; }
+            if (cur.craftCollect && hasUnclaimedCraft(cur, clsId)) {
               try {
                 const claimed = cur.craftCollect();
                 if (claimed) {
+                  claimRetry = 0;
                   pushCraftLog('已領取完成品！', '#7f9');
-                } else if (cur.craftCollecting) {
-                  await waitCraft(500);
-                  continue;
-                }
+                  await cleanEmptyCraftItems(cur, clsId, sellSkipIds);
+                  if (!craftRunning) break;
+                } else if (cur.craftCollecting) { await waitCraft(450); continue; }
               } catch (e) {}
             }
-            if (runsDone >= cfg.craft.maxRuns) {
-              pushCraftLog('已完成設定場數 (' + runsDone + '/' + cfg.craft.maxRuns + ')，停止打造', '#7f9');
+            if (stopAtCamp && !cur.craftCollecting) {
+              if (hasUnclaimedCraft(cur, clsId)) {
+                if (claimRetry < 3) { claimRetry++; await waitCraft(700); continue; }
+                pushCraftLog('已打到目標！請清出背包空間後手動領取裝備', '#ffd700');
+              } else { pushCraftLog('已打到目標並領取裝備，停止打造！', '#7f9'); }
               break;
             }
+            if (hasUnclaimedCraft(cur, clsId) && !cur.craftCollecting) {
+              if (claimRetry < 3) { claimRetry++; await waitCraft(700); continue; }
+              pushCraftLog('尚有未領取裝備（可能背包已滿或待同步），已停止打造', '#ff7b7b');
+              break;
+            }
+            claimRetry = 0;
             const ess = getCraftEssences(cur);
-            isRefillRun = Boolean(cfg.craft.refillEssence && ess.hatred < 20 && ess.destruction < 20);
-            abortRunBySmith = false;
-            baseRerolls = 0;
-            modRerolls = 0;
-            if (isRefillRun) {
-              setStatus('恰西補滿次數 (憎恨:' + ess.hatred + ' 毀滅:' + ess.destruction + ')');
-              pushCraftLog('補滿次數：憎恨(' + ess.hatred + ')與毀滅(' + ess.destruction + ')皆未滿20，本場只打鐵匠...', '#7fd8be');
-            } else {
-              setStatus('恰西打造：開局 (' + (runsDone + 1) + '/' + cfg.craft.maxRuns + ')');
-              pushCraftLog('開始第 ' + (runsDone + 1) + ' 場工欲善其事...', '#ffd700');
-            }
+            const gf = getGoalFlags();
+            isRefillRun = cfg.craft.mode === 'farm' || checkEssLow(ess);
+            abortRunBySmith = false; runBaseOk = false; runAffixHits = 0; stopAtCamp = false;
+            setStatus(cfg.craft.mode === 'farm' ? '只打鐵匠 存底材' : '恰西打造中');
             cur.startAt?.(cur.kit, { kind: 'craft' });
-            for (let w = 0; w < 15 && craftRunning && (cur.state === 'town' || cur.state === 'camp'); w++) {
-              await waitCraft(250);
-            }
+            for (let w = 0; w < 15 && craftRunning && (cur.state === 'town' || cur.state === 'camp'); w++) await waitCraft(250);
             continue;
           }
 
@@ -2388,23 +2422,12 @@
             const view = cur.craftPickView?.();
             const st = cur.world?.craft?.state;
             const cards = pickDom ? Array.from(pickDom.querySelectorAll('.craft-card')) : [];
-            if (!pickDom || !view || !st || !Array.isArray(st.offer) || !cards.length) {
-              await waitCraft(300);
-              continue;
-            }
+            if (!pickDom || !view || !st || !Array.isArray(st.offer) || !cards.length) { await waitCraft(300); continue; }
             await waitCraft(750);
             if (!craftRunning || cur.state !== 'levelUp') continue;
-
+            const gf = getGoalFlags();
             const isBasePhase = !st.picks || st.picks.length === 0;
             if (isBasePhase) {
-              if (isRefillRun) {
-                if (cards[0]) {
-                  pushCraftLog('補滿次數：隨選底材 (' + getBaseZh(st.offer[0].line) + ') 準備直面鐵匠', '#7fd8be');
-                  cards[0].click();
-                  await waitCraft(550);
-                }
-                continue;
-              }
               const wantedBases = new Set(cfg.craft.bases || []);
               const wantSlot = cfg.craft.slot || 'body';
               let bestIdx = 0, bestScore = -1, hitTarget = false;
@@ -2417,141 +2440,89 @@
                 if (sc > bestScore) { bestScore = sc; bestIdx = i; }
               }
               const rerollBtn = pickDom.querySelector('.craft-reroll');
-              if (!hitTarget && baseRerolls < cfg.craft.baseRerollMax && (view.hatred || 0) > cfg.craft.reserveHatred && rerollBtn && !rerollBtn.disabled) {
-                baseRerolls++;
-                pushCraftLog('重骰底材 (' + baseRerolls + '/' + cfg.craft.baseRerollMax + ')', '#9fd3ff');
-                rerollBtn.click();
-                await waitCraft(600);
-                continue;
+              if (!isRefillRun && !hitTarget && cfg.craft.mode === 'craft' && cfg.craft.useReroll && (view.hatred || 0) >= cfg.craft.reserveHatred && rerollBtn && !rerollBtn.disabled) {
+                rerollBtn.click(); await waitCraft(600); continue;
               }
-              if (!hitTarget) {
-                if (cfg.craft.missSlotAction === 'exit') {
-                  pushCraftLog('未出所選部位/底材，直接退出重來...', '#ff9e7d');
-                  try {
-                    cur.craftPicks?.hide?.();
-                    cur.state = 'paused';
-                    if (typeof cur.leaveRun === 'function') cur.leaveRun();
-                    else cur.toMenu?.();
-                  } catch (e) {
-                    try { cur.toMenu?.(); } catch (x) {}
-                  }
-                  for (let w = 0; w < 20 && craftRunning && cur.state !== 'town' && cur.state !== 'camp'; w++) {
-                    await waitCraft(250);
-                  }
-                  continue;
-                }
-                abortRunBySmith = true;
-                pushCraftLog('未出所選部位/底材，改走只打鐵匠重來...', '#ffb86c');
-              }
+              if (!hitTarget && !isRefillRun) abortRunBySmith = true;
               if (cards[bestIdx]) {
-                pushCraftLog('選取底材：' + getBaseZh(st.offer[bestIdx].line), '#e5b869');
-                cards[bestIdx].click();
-                await waitCraft(550);
+                const chosenBase = st.offer[bestIdx].line;
+                const chosenSl = aMod?.b ? normCraftSlot(aMod.b(chosenBase)?.type) : '';
+                if (wantedBases.size > 0 ? wantedBases.has(chosenBase) : (wantSlot === 'all' || chosenSl === wantSlot)) runBaseOk = true;
+                cards[bestIdx].click(); await waitCraft(550);
               }
               continue;
             }
-
             const leaveBtn = pickDom.querySelector('.craft-leave');
-            if ((isRefillRun || abortRunBySmith) && leaveBtn && !leaveBtn.disabled) {
-              const reason = isRefillRun ? '補滿次數' : '未出所選部位';
-              pushCraftLog(reason + '：點擊直面鐵匠！', '#7fd8be');
-              leaveBtn.click();
-              await waitCraft(600);
-              continue;
+            if ((isRefillRun || abortRunBySmith || gf.baseOnlyRush) && leaveBtn && !leaveBtn.disabled) {
+              leaveBtn.click(); await waitCraft(600); continue;
             }
-
-            const bans = new Set(cfg.craft.banHandicaps || []);
             const wanted = cfg.craft.wanted || {};
-            let bestIdx = 0, bestScore = -99999, hasGoodHit = false;
+            let bestIdx = 0, bestScore = -1, hasGoodHit = false;
             for (let i = 0; i < st.offer.length; i++) {
               const o = st.offer[i];
-              const w = Number(wanted[o.line]) || 0;
-              const isBanned = Boolean(o.handicap && bans.has(o.handicap.id));
-              if (w > 0 && !isBanned) hasGoodHit = true;
-              const sc = (w > 0 ? (w * 100 + (o.tier || 0) * 15) : (o.tier || 0) * 2) - (isBanned ? 500 : 0);
+              if (wanted[o.line]) hasGoodHit = true;
+              const knd = kindMap.get(o.line) || (o.line === 's' ? 'socket' : '');
+              const kSc = knd === 'unique' ? 400 : knd === 'socket' ? 300 : knd === 'recipe' ? 200 : 100;
+              const sc = (wanted[o.line] ? 10000 : 0) + kSc + (o.tier || 0) * 20;
               if (sc > bestScore) { bestScore = sc; bestIdx = i; }
             }
-
             const rerollBtn = pickDom.querySelector('.craft-reroll');
-            if (!isRefillRun && !abortRunBySmith && !hasGoodHit && modRerolls < cfg.craft.modRerollMax && (view.hatred || 0) > cfg.craft.reserveHatred && rerollBtn && !rerollBtn.disabled) {
-              modRerolls++;
-              pushCraftLog('未中理想詞綴，重骰 (' + modRerolls + '/' + cfg.craft.modRerollMax + ')', '#9fd3ff');
-              rerollBtn.click();
-              await waitCraft(600);
-              continue;
+            if (!isRefillRun && !abortRunBySmith && cfg.craft.mode === 'craft' && cfg.craft.useReroll && gf.hasAffix && !hasGoodHit && (view.hatred || 0) >= cfg.craft.reserveHatred && rerollBtn && !rerollBtn.disabled) {
+              rerollBtn.click(); await waitCraft(600); continue;
             }
-
             const chosen = st.offer[bestIdx];
             const cardView = view.cards?.[bestIdx];
             const raiseBtn = pickDom.querySelector('.craft-raise');
-            if (!isRefillRun && !abortRunBySmith && cfg.craft.autoRaise && (Number(wanted[chosen.line]) || 0) > 0 && (chosen.tier || 0) < 3 && cardView?.raise && raiseBtn && !raiseBtn.disabled) {
+            if (!isRefillRun && !abortRunBySmith && cfg.craft.mode === 'craft' && cfg.craft.useRaise && wanted[chosen.line] && (chosen.tier || 0) < 3 && cardView?.raise && raiseBtn && !raiseBtn.disabled) {
               const cost = Number(cardView.cost || 1);
               const dest = Number(view.destruction || 0);
-              if (dest - cost >= cfg.craft.reserveDestruct) {
+              if (dest >= cfg.craft.reserveDestruct && dest >= cost) {
                 if (!pickDom.classList.contains('raising')) raiseBtn.click();
                 await waitCraft(250);
                 if (cards[bestIdx] && !cards[bestIdx].disabled) {
-                  pushCraftLog('升階詞綴：' + (cardView.lines?.[0]?.text || chosen.line), '#ffd700');
-                  cards[bestIdx].click();
-                  await waitCraft(500);
-                  continue;
+                  cards[bestIdx].click(); runAffixHits++; await waitCraft(500); continue;
                 }
               }
             }
-
-            if (pickDom.classList.contains('raising') && raiseBtn) {
-              raiseBtn.click();
-              await waitCraft(200);
-            }
+            if (pickDom.classList.contains('raising') && raiseBtn) { raiseBtn.click(); await waitCraft(200); }
             if (cards[bestIdx]) {
-              const txt = cardView?.lines?.[0]?.text || chosen.line;
-              const banTag = (chosen.handicap && bans.has(chosen.handicap.id)) ? ' [含避開代價]' : '';
-              pushCraftLog('選卡：' + txt + banTag, (Number(wanted[chosen.line]) || 0) > 0 ? '#7f9' : '#ccc');
-              cards[bestIdx].click();
-              await waitCraft(550);
+              if (wanted[chosen.line]) runAffixHits++;
+              cards[bestIdx].click(); await waitCraft(550);
             }
             continue;
           }
 
           if (cur.state === 'playing') {
+            const gf = getGoalFlags();
             if (cur.world?.craft?.won && cur.clearing?.exits && Array.isArray(cur.clearing?.ways)) {
-              if (!isRefillRun && !abortRunBySmith) runsDone++;
+              const clsId = cur.kit?.id || cur.world?.player?.cls || cfg.craft.cls || 'barbarian';
+              await cleanEmptyCraftItems(cur, clsId, sellSkipIds);
+              if (!craftRunning) break;
+              runsDone++;
+              const isGoalMet = cfg.craft.mode === 'farm'
+                ? (gf.hasBase && runBaseOk)
+                : (!isRefillRun && !abortRunBySmith && runBaseOk && (gf.hasAffix ? runAffixHits > 0 : gf.hasBase));
+              if (cfg.craft.stopOnHit && isGoalMet) {
+                stopAtCamp = true;
+                cur.command?.('exitPortal', 0); await waitCraft(1200); continue;
+              }
               const essNow = getCraftEssences(cur);
-              const needMoreRefill = Boolean(cfg.craft.refillEssence && essNow.hatred < 20 && essNow.destruction < 20);
-              if (isRefillRun) {
-                pushCraftLog('鐵匠擊敗！目前憎恨:' + essNow.hatred + ' 毀滅:' + essNow.destruction + '，立即退出', '#7fd8be');
-              } else if (abortRunBySmith) {
-                pushCraftLog('未出所選部位場次已擊敗鐵匠，立即退出重開', '#ffb86c');
-              } else {
-                pushCraftLog('第 ' + runsDone + ' 場擊敗鐵匠！', '#7f9');
+              if (isRefillRun || abortRunBySmith || cfg.craft.mode === 'farm' || checkEssLow(essNow)) {
+                cur.command?.('exitPortal', 0); await waitCraft(1200); continue;
               }
-              const agIdx = cur.clearing.ways.indexOf('again');
-              if (!isRefillRun && !abortRunBySmith && !needMoreRefill && runsDone < cfg.craft.maxRuns && cfg.craft.afterAction === 'again' && agIdx >= 0) {
-                baseRerolls = 0;
-                modRerolls = 0;
-                abortRunBySmith = false;
-                cur.command?.('exitPortal', agIdx);
-              } else {
-                cur.command?.('exitPortal', 0);
-              }
-              await waitCraft(1200);
-              continue;
+              let agIdx = cur.clearing.ways.indexOf('again');
+              if (agIdx < 0) { await waitCraft(700); agIdx = cur.clearing.ways.indexOf('again'); }
+              runBaseOk = false; runAffixHits = 0; abortRunBySmith = false;
+              cur.command?.('exitPortal', agIdx >= 0 ? agIdx : 0); await waitCraft(1200); continue;
             }
-            const modeTag = isRefillRun ? '補滿次數戰鬥中' : (abortRunBySmith ? '鐵匠速殺中' : '恰西打造戰鬥中');
-            setStatus(modeTag + ' (波次 ' + ((cur.world?.craft?.wave || 0) + 1) + '/7)');
-            await waitCraft(400);
-            continue;
+            setStatus('恰西打造戰鬥中 (波次 ' + ((cur.world?.craft?.wave || 0) + 1) + '/7)');
+            await waitCraft(400); continue;
           }
 
           if (cur.state === 'dead') {
-            if (!cur.world?.craft?.won) {
-              pushCraftLog('本場挑戰失敗，返回營地', '#ff7b7b');
-              cur.toMenu?.();
-            }
-            await waitCraft(1000);
-            continue;
+            if (!cur.world?.craft?.won) cur.toMenu?.();
+            await waitCraft(1000); continue;
           }
-
           await waitCraft(400);
         }
       } catch (e) {
@@ -2564,89 +2535,41 @@
     };
 
     crBtnEl.onclick = () => {
-      if (craftRunning) {
-        syncCraftBtnUi(false);
-        pushCraftLog('已手動停止恰西打造', '#ffd700');
-        return;
-      }
-      if (cfg.running) {
-        pushCraftLog('請先停止「自動掛機」再啟動恰西打造', '#f88');
-        return;
-      }
+      if (craftRunning) { syncCraftBtnUi(false); pushCraftLog('已手動停止恰西打造', '#ffd700'); return; }
+      if (cfg.running) { pushCraftLog('請先停止「自動掛機」再啟動恰西打造', '#f88'); return; }
       const cur = G();
       const blockedMsg = getBlockedMode(cur);
-      if (blockedMsg) {
-        pushCraftLog(blockedMsg, '#ff9e7d');
-        return;
-      }
-      if (!cur || (cur.state !== 'town' && cur.state !== 'camp')) {
-        pushCraftLog('請先回到營地再啟動恰西打造', '#f88');
-        return;
-      }
+      if (blockedMsg) { pushCraftLog(blockedMsg, '#ff9e7d'); return; }
+      if (!cur || (cur.state !== 'town' && cur.state !== 'camp')) { pushCraftLog('請先回到營地再啟動恰西打造', '#f88'); return; }
       syncCraftBtnUi(true);
       pushCraftLog('啟動恰西自動打造...', '#ffa500');
       runAutoCraft();
     };
-    /* ====== 恰西自動打造模組結束 ====== */
 
-    const autoResume = cur => {
-      if (!cfg.antiPause || !cur) return false;
-      const isPaused = cur.state === 'paused' || cur.stateNow === 'paused' || Boolean(cur.paused) || Boolean(cur.world?.paused);
-      if (!isPaused) return false;
-      setStatus('解除遊戲暫停...');
-      try {
-        if (typeof cur.resume === 'function') cur.resume();
-        if (cur.state === 'paused' && typeof cur.frontend?.actions?.resume === 'function') {
-          cur.frontend.actions.resume();
-        }
-      } catch (e) {}
-      if (cur.state === 'paused' || cur.stateNow === 'paused') {
-        try {
-          cur.paused = false;
-          if (cur.world) cur.world.paused = false;
-        } catch (e) {}
-      }
-      return true;
-    };
+    W.__acTryResume = () => { try { const cur = G(); if (cur) autoResume(cur); } catch (e) {} };
 
-    const initAt = Date.now();
-
-    W.__acTryResume = () => {
-      try {
-        const cur = G();
-        if (cur) autoResume(cur);
-        if (Date.now() - initAt > 1500 && wrap.style.display !== 'none') {
-          W.__acClamp?.();
-        }
-      } catch (e) {}
-    };
-
-    const syncRunUi = running => {
-      cfg.running = Boolean(running);
-      btnEl.textContent = cfg.running ? '停止自動掛機（長按爬塔助手）' : '啟動自動掛機（長按爬塔助手）';
-      btnEl.style.background = cfg.running ? '#2e6b3e' : '#8c2d19';
-      fab.style.background = cfg.running ? 'rgba(20,46,28,0.95)' : 'rgba(18,18,22,0.95)';
-      fab.style.borderColor = cfg.running ? '#4db86a' : '#8c6d3f';
-      fab.style.color = cfg.running ? '#8effb3' : '#e5b869';
-      fab.style.boxShadow = cfg.running ? '0 0 10px rgba(77,184,106,0.55)' : '0 3px 10px rgba(0,0,0,0.65)';
+    const stopBotLoop = reasonMsg => {
+      cfg.running = false;
+      if (G()) G().walkTarget = null;
+      btnEl.textContent = '啟動自動掛機';
+      btnEl.style.background = '#8c2d19';
+      fab.style.borderColor = '#8c6d3f';
+      fab.style.color = '#e5b869';
+      setStatus(reasonMsg || '已停止');
       applyLowPower();
     };
 
     toggleAutoBot = () => {
-      const next = !cfg.running;
-      if (next) {
-        const blockedMsg = getBlockedMode(G());
-        if (blockedMsg) {
-          setStatus(blockedMsg);
-          return;
-        }
-        if (craftRunning) syncCraftBtnUi(false);
-      }
+      if (cfg.running) { stopBotLoop('已停止'); return; }
+      const blockedMsg = getBlockedMode(G());
+      if (blockedMsg) { setStatus(blockedMsg); return; }
+      if (craftRunning) W.__acCraftStop?.();
       cfg.balanceKeys = bkeyEl.checked;
       cfg.autoOrgan = autoOrganEl.checked;
       cfg.autoTristram = autoTristramEl.checked;
+      cfg.stopOnFullInv = stopFullEl.checked;
       cfg.pickKeysOrgans = pickKoEl.checked;
-      cfg.pickCodex = true;
+      cfg.pickCodex = pickCodexEl.checked;
       cfg.keepEthereal = keepEthEl.checked;
       cfg.autoChest = chestEl.checked;
       cfg.lowPower = lowEl.checked;
@@ -2654,13 +2577,19 @@
       cfg.mode = box.querySelector('input[name="ac-mode"]:checked').value;
       cfg.replayFloor = Math.max(1, parseInt(D.getElementById('ac-floor').value, 10) || 1);
       saveCfg();
-      syncRunUi(next);
-      setStatus(cfg.running ? '運行中' : '已停止');
-      if (cfg.running) W.__acTryResume?.();
+      fullInvState.detectedAt = 0; fullInvState.reason = '';
+      cfg.running = true;
+      btnEl.textContent = '停止掛機 (運行中)';
+      btnEl.style.background = '#2e6b3e';
+      fab.style.borderColor = '#3d8c5a';
+      fab.style.color = '#7fd8be';
+      setStatus('運行中');
+      applyLowPower();
+      W.__acTryResume?.();
     };
-
     btnEl.onclick = () => toggleAutoBot();
 
+    // ==================== 喝勝大神爬塔 / 鑰匙 / 特殊關卡邏輯 ====================
     const getKeyCounts = (cur, rows) => {
       const res = { pk1: 0, pk2: 0, pk3: 0, mbr: 0, dhn: 0, bey: 0 };
       const sv = cur?.save;
@@ -2696,15 +2625,16 @@
           if (Array.isArray(pd.dhn)) res.dhn += pd.dhn.length;
           if (Array.isArray(pd.bey)) res.bey += pd.bey.length;
         }
-        if (res.pk1 + res.pk2 + res.pk3 + res.mbr + res.dhn + res.bey > 0) return res;
       }
-      const txt = (rows || []).flatMap(r => Array.isArray(r?.hover) ? r.hover : []).join('\n');
-      const m1 = txt.match(/Key of Terror:\s*([0-9]+)/i);
-      const m2 = txt.match(/Key of Hate:\s*([0-9]+)/i);
-      const m3 = txt.match(/Key of Destruction:\s*([0-9]+)/i);
-      if (m1) res.pk1 = parseInt(m1[1], 10) || 0;
-      if (m2) res.pk2 = parseInt(m2[1], 10) || 0;
-      if (m3) res.pk3 = parseInt(m3[1], 10) || 0;
+      if (Array.isArray(rows) && rows.length) {
+        const txt = rows.flatMap(r => Array.isArray(r?.hover) ? r.hover : []).join('\n');
+        const m1 = txt.match(/Key of Terror:\s*([0-9]+)/i);
+        const m2 = txt.match(/Key of Hate:\s*([0-9]+)/i);
+        const m3 = txt.match(/Key of Destruction:\s*([0-9]+)/i);
+        if (m1) res.pk1 = parseInt(m1[1], 10) || 0;
+        if (m2) res.pk2 = parseInt(m2[1], 10) || 0;
+        if (m3) res.pk3 = parseInt(m3[1], 10) || 0;
+      }
       return res;
     };
 
@@ -2712,12 +2642,10 @@
       if (!keyInfoEl) return;
       const baseTxt = '鑰匙：恐懼 ' + counts.pk1 + ' | 憎恨 ' + counts.pk2 + ' | 毀滅 ' + counts.pk3;
       const hasOrg = counts.mbr > 0 || counts.dhn > 0 || counts.bey > 0;
-      const orgTxt = hasOrg ? (' | 器官：腦' + counts.mbr + '/角' + counts.dhn + '/眼' + counts.bey) : '';
-      keyInfoEl.textContent = baseTxt + orgTxt;
+      keyInfoEl.textContent = baseTxt + (hasOrg ? (' | 器官：腦' + counts.mbr + '/角' + counts.dhn + '/眼' + counts.bey) : '');
     };
 
     const keyShortByAct = { 0: '恐懼', 1: '憎恨', 4: '毀滅' };
-
     const pickTargetKeyAct = counts => {
       const list = [
         { act: 0, cnt: counts.pk1, name: '恐懼' },
@@ -2819,8 +2747,7 @@
           const info = classifyTerrorRow(r, vOff, rOff);
           if (info.isCow || !info.isFinale) return null;
           return { row: r, label: info.lbl };
-        })
-        .filter(Boolean);
+        }).filter(Boolean);
 
       const organCands = allEntries
         .filter(({ row: r }) => r.open && r.start?.kind === 'terror')
@@ -2829,23 +2756,20 @@
           const info = classifyTerrorRow(r, vOff, rOff);
           if (info.isCow || !info.isOrgan) return null;
           return { row: r, label: info.lbl };
-        })
-        .filter(Boolean);
+        }).filter(Boolean);
 
       if (cfg.autoTristram && tristramCands.length > 0) {
-        const pickT = tristramCands[0];
         currentRunKind = 'tristram';
         setStatus('自動打三王：進 Uber Tristram...');
-        cur.startAt(cur.kit, pickT.row.start);
+        cur.startAt(cur.kit, tristramCands[0].row.start);
         return;
       }
 
       if (cfg.autoOrgan && organCands.length > 0) {
-        const pickO = organCands[0];
-        const shortName = pickO.label.split('·')[0].trim() || '器官紅門';
+        const shortName = organCands[0].label.split('·')[0].trim() || '器官紅門';
         currentRunKind = 'organ';
         setStatus('自動打器官：進 ' + shortName + '...');
-        cur.startAt(cur.kit, pickO.row.start);
+        cur.startAt(cur.kit, organCands[0].row.start);
         return;
       }
 
@@ -2858,16 +2782,11 @@
         const targetT = Math.max(1, Math.min(maxT, cfg.replayFloor));
         const tState = cur.save?.terror?.[clsId];
         const hasRedraft = Boolean(cur.save?.heroes?.[clsId]?.kept?.run?.redraft);
-
         if (cfg.balanceKeys && !hasRedraft) {
           const target = pickTargetKeyAct(counts);
           setStatus('重玩第 ' + targetT + ' 層 (補' + target.name + ')...');
           const restore = installReplayActHook(target.act, tState);
-          try {
-            cur.startAt(cur.kit, { kind: 'replay', tier: targetT });
-          } finally {
-            restore();
-          }
+          try { cur.startAt(cur.kit, { kind: 'replay', tier: targetT }); } finally { restore(); }
         } else {
           setStatus('重玩第 ' + targetT + ' 層...');
           cur.startAt(cur.kit, { kind: 'replay', tier: targetT });
@@ -2914,18 +2833,12 @@
 
     const safeNat = (ol, it) => {
       if (typeof ol !== 'function' || !it) return 'pick';
-      try {
-        const res = ol(it);
-        return res || 'pick';
-      } catch (e) {
-        return 'pick';
-      }
+      try { return ol(it) || 'pick'; } catch (e) { return 'pick'; }
     };
 
     const getLootWorld = cur => {
       const liveW = (W.__acLiveWorld && Date.now() - (W.__acLiveWorldAt || 0) < 2500 && Array.isArray(W.__acLiveWorld.pickups) && W.__acLiveWorld.player)
-        ? W.__acLiveWorld
-        : null;
+        ? W.__acLiveWorld : null;
       return liveW || cur?.world || W.__foundWorld || null;
     };
 
@@ -2934,10 +2847,7 @@
         const cur = G();
         const w = getLootWorld(cur);
         if (!w) return;
-
-        if (w.__acOC && typeof w.carry === 'function' && w.carry.__acCarryHooked) {
-          w.carry = w.__acOC;
-        }
+        if (w.__acOC && typeof w.carry === 'function' && w.carry.__acCarryHooked) w.carry = w.__acOC;
 
         if (typeof w.loot === 'function' && w.loot.__acVer !== 13) {
           const ol = w.__acOL || w.loot.bind(w);
@@ -2951,32 +2861,26 @@
               if (cCfg.pickKeysOrgans) return 'pick';
               return (nat === 'sell' || nat === 'hidesell' || nat === 'hide') ? nat : 'hide';
             }
-            if (c.misc === 'codex') {
-              return 'pick';
-            }
+            if (c.misc === 'codex') return cCfg.pickCodex ? 'pick' : nat;
             if (!cCfg.lootOn) return nat;
             if (c.misc === 'essence') return 'pick';
             if (!c.isGear) return nat;
-            if (cCfg.gearMode === 'all') return nat;
+            if (cCfg.gearMode === 'all' || cCfg.gearMode === 'usr') return nat;
             if (c.d && /Hellfire Torch|地獄火炬/i.test(String(c.d.name || c.d.n || '') + ' ' + (W.__acGetItemZh ? W.__acGetItemZh(c.d) : ''))) return 'pick';
             if (W.__acMatchesFilter && W.__acMatchesFilter(it)) return 'pick';
             return 'sell';
           };
-          hl.__acVer = 13;
-          hl.__acLootHooked = true;
+          hl.__acVer = 13; hl.__acLootHooked = true;
           w.loot = hl;
         }
 
         if (cfg.autoChest && cur && cur.state === 'playing' && !cur.runOver && Array.isArray(cur.pendingChests) && cur.pendingChests.length > 0 && typeof cur.openChest === 'function') {
-          for (let k = 0; k < 3 && cur.pendingChests.length > 0; k++) {
-            cur.openChest();
-          }
+          for (let k = 0; k < 3 && cur.pendingChests.length > 0; k++) cur.openChest();
         }
 
-        if (!cfg.lootOn && !cfg.autoChest && !cfg.pickKeysOrgans) return;
+        if (!cfg.lootOn && !cfg.autoChest && !cfg.pickKeysOrgans && !cfg.pickCodex) return;
         const me = w.player;
         if (!me || typeof me.x !== 'number' || typeof me.y !== 'number' || !Array.isArray(w.pickups)) return;
-
         const isHiddenNat = nat => nat === 'hide' || nat === 'hidesell';
 
         for (let i = w.pickups.length - 1; i >= 0; i--) {
@@ -2984,51 +2888,39 @@
           if (!o || o.dead) continue;
           const c = classifyPickup(o);
           if (c.misc === 'chest') {
-            if (cfg.autoChest) {
-              o.x = me.x + (Math.random() - 0.5) * 20;
-              o.y = me.y + (Math.random() - 0.5) * 20;
-              o.magnet = true;
-            }
+            if (cfg.autoChest) { o.x = me.x + (Math.random() - 0.5) * 20; o.y = me.y + (Math.random() - 0.5) * 20; o.magnet = true; }
             continue;
           }
           if (c.misc === 'key' || c.misc === 'organ') {
-            if (cfg.pickKeysOrgans) {
-              o.x = me.x + (Math.random() - 0.5) * 16;
-              o.y = me.y + (Math.random() - 0.5) * 16;
-              o.magnet = true;
-            }
+            if (cfg.pickKeysOrgans) { o.x = me.x + (Math.random() - 0.5) * 16; o.y = me.y + (Math.random() - 0.5) * 16; o.magnet = true; }
             continue;
           }
           if (c.misc === 'codex') {
-            o.x = me.x + (Math.random() - 0.5) * 16;
-            o.y = me.y + (Math.random() - 0.5) * 16;
-            o.magnet = true;
+            if (cfg.pickCodex) { o.x = me.x + (Math.random() - 0.5) * 16; o.y = me.y + (Math.random() - 0.5) * 16; o.magnet = true; }
             continue;
           }
           if (!cfg.lootOn) continue;
           if (cfg.gearMode === 'all') {
             if (o.kind === 'item' || c.isGear || c.misc === 'essence' || c.misc === 'rune' || c.misc === 'gem') {
-              o.x = me.x + (Math.random() - 0.5) * 16;
-              o.y = me.y + (Math.random() - 0.5) * 16;
-              o.magnet = true;
+              o.x = me.x + (Math.random() - 0.5) * 16; o.y = me.y + (Math.random() - 0.5) * 16; o.magnet = true;
             }
             continue;
           }
-          if (c.misc === 'essence') {
-            o.x = me.x;
-            o.y = me.y;
-            o.magnet = true;
+          if (cfg.gearMode === 'usr') {
+            const isTarget = (c.misc === 'rune') || (c.isGear && (c.rr === 'unique' || c.rr === 'set'));
+            if (!isTarget) continue;
+            const nat = (o.item || o.gear) ? safeNat(w.__acOL, c.d) : 'pick';
+            if (!isHiddenNat(nat)) { o.x = me.x; o.y = me.y; o.magnet = true; }
             continue;
           }
+          if (c.misc === 'essence') { o.x = me.x; o.y = me.y; o.magnet = true; continue; }
           if (c.misc === 'rune') {
             const nat = (o.item || o.gear) ? safeNat(w.__acOL, c.d) : 'pick';
             if (!isHiddenNat(nat)) { o.x = me.x; o.y = me.y; o.magnet = true; }
             continue;
           }
           if (!c.isGear) continue;
-          o.x = me.x;
-          o.y = me.y;
-          o.magnet = true;
+          o.x = me.x; o.y = me.y; o.magnet = true;
         }
       } catch (e) {}
     }, 200);
@@ -3040,8 +2932,9 @@
         const o = ps[i];
         if (!o || o.dead) continue;
         const c = classifyPickup(o);
-        if (c.misc === 'essence' || c.misc === 'rune' || c.misc === 'codex') return true;
+        if (c.misc === 'essence' || c.misc === 'rune') return true;
         if (cfg.pickKeysOrgans && (c.misc === 'key' || c.misc === 'organ')) return true;
+        if (cfg.pickCodex && c.misc === 'codex') return true;
         if (c.isGear && c.d) {
           if (/Hellfire Torch|地獄火炬/i.test(String(c.d.name || c.d.n || '') + ' ' + getItemZhName(c.d))) return true;
           if (cfg.gearMode === 'filter' && matchesGearFilter(o)) return true;
@@ -3050,59 +2943,11 @@
       return false;
     };
 
-    const romanActMap = { I: 0, II: 1, III: 2, IV: 3, V: 4 };
-    const pickExitPortalIndex = cur => {
-      const clr = cur?.clearing;
-      const ways = clr?.ways;
-      const rows = clr?.rows || [];
+    const getHomePortalIndex = cur => {
+      const ways = cur?.clearing?.ways;
       if (!Array.isArray(ways) || !ways.length) return 0;
-      const counts = getKeyCounts(cur);
-      const needOrganCamp = cfg.autoOrgan && counts.pk1 >= 1 && counts.pk2 >= 1 && counts.pk3 >= 1;
-      const needTristramCamp = cfg.autoTristram && counts.mbr >= 1 && counts.dhn >= 1 && counts.bey >= 1;
-      if (currentRunKind !== 'normal' || needOrganCamp || needTristramCamp) return 0;
-
-      const clsId = cur.kit?.id || cur.world?.player?.cls || B.cls || 'barbarian';
-      if (cfg.mode === 'replay') {
-        const repIdx = ways.indexOf('replay');
-        if (repIdx >= 0) {
-          if (cfg.balanceKeys) {
-            const hasRedraft = Boolean(cur.save?.heroes?.[clsId]?.kept?.run?.redraft);
-            if (!hasRedraft) {
-              const target = pickTargetKeyAct(counts);
-              installReplayActHook(target.act, cur.save?.terror?.[clsId]);
-            }
-          }
-          return repIdx;
-        }
-        return 0;
-      }
-
-      const rawOffers = cur.save?.terror?.[clsId]?.offers || [];
-      const labels = clr.exits?.labels || [];
-      const keyByAct = { 0: counts.pk1, 1: counts.pk2, 4: counts.pk3 };
-      const nextCands = [];
-      for (let i = 0; i < ways.length; i++) {
-        if (ways[i] !== 'next') continue;
-        const rIdx = rows[i];
-        let act = Number.isInteger(rIdx) ? rawOffers[rIdx]?.act : undefined;
-        if (typeof act !== 'number') {
-          const lblTxt = String(labels[i]?.text || labels[i] || '');
-          const rm = lblTxt.match(/Act\s+(I|II|III|IV|V)\b/i);
-          if (rm) act = romanActMap[rm[1].toUpperCase()];
-        }
-        const hasKey = act === 0 || act === 1 || act === 4;
-        const keyCnt = hasKey ? keyByAct[act] : 999999;
-        nextCands.push({ i, act: typeof act === 'number' ? act : 99, hasKey, keyCnt });
-      }
-      if (!nextCands.length) return 0;
-      if (cfg.balanceKeys) {
-        nextCands.sort((a, b) => {
-          if (a.hasKey !== b.hasKey) return a.hasKey ? -1 : 1;
-          if (a.keyCnt !== b.keyCnt) return a.keyCnt - b.keyCnt;
-          return a.act - b.act;
-        });
-      }
-      return nextCands[0].i;
+      const homeIdx = ways.indexOf('home');
+      return homeIdx >= 0 ? homeIdx : 0;
     };
 
     W.__acTimer = setInterval(async () => {
@@ -3110,15 +2955,15 @@
         const cur = G();
         const blockedMsg = getBlockedMode(cur);
         if (blockedMsg) {
-          if (cfg.running) syncRunUi(false);
-          if (craftRunning) syncCraftBtnUi(false);
+          if (cfg.running) stopBotLoop(blockedMsg);
+          if (craftRunning) W.__acCraftStop?.();
           setStatus(blockedMsg);
           return;
         }
         applyLowPower();
         dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 結束:' + (cur && cur.runOver ? '是' : '否');
         if (cur && keyInfoEl) renderKeyInfoText(getKeyCounts(cur));
-        if (cur && mPaneCraft.classList.contains('on') && !craftRunning) {
+        if (cur && mPaneCraft.style.display !== 'none' && !craftRunning) {
           const ess = getCraftEssences(cur);
           crEssEl.textContent = '憎恨:' + ess.hatred + ' | 毀滅:' + ess.destruction;
         }
@@ -3126,15 +2971,22 @@
         if (!cur) return setStatus('尋找遊戲實例...');
         if (autoResume(cur)) return;
 
+        if (cfg.stopOnFullInv) {
+          const fullReason = checkInventoryFull(cur);
+          if (fullReason) { busy = false; stopBotLoop('物品欄已滿，已停止掛機'); return; }
+        }
+
         if (cur.state === 'town' || cur.state === 'camp') {
           if (busy) return;
           busy = true;
           await sleep(950);
+          if (cfg.stopOnFullInv) {
+            const fullReason = checkInventoryFull(cur);
+            if (fullReason) { busy = false; stopBotLoop('物品欄已滿，已停止掛機'); return; }
+          }
           if (!cfg.running) { busy = false; return; }
           await handleCamp(cur);
-          for (let w = 0; w < 10 && cfg.running && (cur.state === 'town' || cur.state === 'camp'); w++) {
-            await sleep(200);
-          }
+          for (let w = 0; w < 10 && cfg.running && (cur.state === 'town' || cur.state === 'camp'); w++) await sleep(200);
           busy = false;
           return;
         }
@@ -3145,9 +2997,7 @@
           setStatus('結算中，確認拾取後回村...');
           await sleep(900);
           if (cur.state === 'playing') {
-            for (let w = 0; w < 8 && cfg.running && hasPendingImportantDrop(cur); w++) {
-              await sleep(200);
-            }
+            for (let w = 0; w < 8 && cfg.running && hasPendingImportantDrop(cur); w++) await sleep(200);
           }
           if (!cfg.running) { busy = false; return; }
           currentRunKind = 'normal';
@@ -3161,28 +3011,16 @@
           if (cur.clearing?.exits && Array.isArray(cur.clearing?.ways) && cur.clearing.ways.length > 0 && !cur.world?.craft) {
             const now = Date.now();
             if (now - lastPortalAt >= 1800) {
-              if (hasPendingImportantDrop(cur)) {
-                setStatus('等待吸取地上重要掉落...');
-                return;
-              }
+              if (hasPendingImportantDrop(cur)) { setStatus('等待吸取地上重要掉落...'); return; }
               lastPortalAt = now;
-              const doorIdx = pickExitPortalIndex(cur);
-              if (doorIdx === 0) {
-                currentRunKind = 'normal';
-                setStatus('觸發紅門/回村條件，回營地...');
-              } else {
-                currentRunKind = 'normal';
-                setStatus('連刷下一關 (選門 #' + doorIdx + ')...');
-              }
+              const doorIdx = getHomePortalIndex(cur);
+              currentRunKind = 'normal';
+              setStatus('本場結束，回村莊再進...');
               cur.command?.('exitPortal', doorIdx);
             }
             return;
           }
-
-          if (isTristramZone(cur)) {
-            setStatus('三王關卡戰鬥中...');
-            return;
-          }
+          if (isTristramZone(cur)) { setStatus('三王關卡戰鬥中...'); return; }
           const rawPortals = cur.redPortals ? cur.redPortals() : [];
           const portals = Array.isArray(rawPortals) ? rawPortals.filter(p => p && !isExitPortal(p)) : [];
           if (portals.length > 0 && cur.world?.player) {
@@ -3202,7 +3040,6 @@
       } catch (e) { busy = false; }
     }, 650);
 
-    syncRunUi(cfg.running);
     applyUiStyle();
     updSt();
     setTimeout(() => W.__acTryResume?.(), 180);
