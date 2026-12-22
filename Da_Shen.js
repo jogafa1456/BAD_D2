@@ -1,44 +1,27 @@
-void (function D2MOD_V14_LITE() {
-if (window.__D2MOD_V14_LOADED) return;
-window.__D2MOD_V14_LOADED = true;
-
-const D2ZH_VERSION = 'V14大神精簡版';
-window.__D2ZH_VERSION = D2ZH_VERSION;
-const D2ED_TEMPER_DICT_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/dictionary.js';
-const D2ED_TOWER_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Auto.js';
-const D2ED_FORGING_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/Forging.js';
-const D2ED_GAMBLE_MOD_URL = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/du_bo.js';
-const UI_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';
-
-const D2ED = {
-player: null, extras: null, world: null, build: null,
-added: new WeakMap(), changed: new WeakMap(), kept: new WeakSet(),
-button: null, panel: null, presetName: '',
-el: null, render: null, toast: null, inRun: null, readSave: null, syncLinkedState: null,
-mod: {
-sections: [],
-registerSection(fn) {
-if (typeof fn === 'function' && !this.sections.includes(fn)) {
-this.sections.push(fn);
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-}
-}
-}
-};
-
-const D2ED_SAVE_KEY = 'd2-survivors/save/v1';
-const D2ED_ELEMENTS = ['fire', 'cold', 'lightning', 'poison', 'magic'];
+void (function D2ED_ONLY() {
+/* D2 Survivors 大賢者（獨立版，取自 V90） */
+if (window.__D2ED_ONLY) return;
+if (window.__D2ZH) { alert('原本的 V90 書籤已在執行，請先重新整理頁面，再按這個書籤。'); return; }
+if (!document.getElementById('d2-files') && !window.__D2ZH_DESKTOP) { alert('請在 D2 Survivors 遊戲頁面（https://d2survivors.lol/）按這個書籤。'); return; }
+window.__D2ED_ONLY = window.__D2ZH = true;
+const D2ZH_VERSION = 'V3';
+const D2ZH_ONLINE = (() => {
+try { const m = sessionStorage.getItem('d2s:online'); return m === 'softcore' || m === 'hardcore' ? m : ''; } catch (_) { return ''; }
+})();;
+const D2ZH_FONT = '"Microsoft JhengHei UI", "Microsoft JhengHei", "Noto Sans TC", "PingFang TC", sans-serif';;
+const D2ED = { player: null, extras: null, world: null, added: new WeakMap(), changed: new WeakMap(), kept: new WeakSet(), menuAt: 0, otherAt: 0, menuRect: null, button: null, panel: null, frame: 0 };;
+const D2ED_SAVE_KEY = 'd2-survivors/save/v1';;
+const D2ED_ELEMENTS = ['fire', 'cold', 'lightning', 'poison', 'magic'];;
 const D2ED_ATTR_BASE = {
-amazon: { strength: 20, dexterity: 25, vitality: 20, energy: 15 },
-assassin: { strength: 20, dexterity: 20, vitality: 20, energy: 25 },
-barbarian: { strength: 30, dexterity: 20, vitality: 25, energy: 10 },
-druid: { strength: 15, dexterity: 20, vitality: 25, energy: 20 },
-necromancer: { strength: 15, dexterity: 25, vitality: 15, energy: 25 },
-paladin: { strength: 25, dexterity: 20, vitality: 25, energy: 15 },
+amazon: { strength: 20, dexterity: 25, vitality: 20, energy: 15 }, assassin: { strength: 20, dexterity: 20, vitality: 20, energy: 25 },
+barbarian: { strength: 30, dexterity: 20, vitality: 25, energy: 10 }, druid: { strength: 15, dexterity: 20, vitality: 25, energy: 20 },
+necromancer: { strength: 15, dexterity: 25, vitality: 15, energy: 25 }, paladin: { strength: 25, dexterity: 20, vitality: 25, energy: 15 },
 sorceress: { strength: 10, dexterity: 25, vitality: 10, energy: 35 },
-};
-const D2ED_LIFE_PER_VIT = { amazon: 6, assassin: 6, barbarian: 8, druid: 4, necromancer: 4, paladin: 6, sorceress: 4 };
-const D2ED_EXTRA_MAX = 999;
+warlock: { strength: 15, dexterity: 20, vitality: 25, energy: 20 },
+};;
+const D2ED_LIFE_PER_VIT = { amazon: 6, assassin: 6, barbarian: 8, druid: 4, necromancer: 6, paladin: 6, sorceress: 6, warlock: 6 };;
+const D2ED_ENERGY_PER_PT = { necromancer: 0.015, warlock: 0.015 };;
+const D2ED_EXTRA_MAX = 999;;
 const D2ED_RANKS = [
 ['strength', '力量（每級起始 +5）', 10, true], ['dexterity', '敏捷（每級起始 +5）', 10, true],
 ['vitality', '體力（每級起始 +5）', 10, true], ['energy', '精力（每級起始 +5）', 10, true],
@@ -53,12 +36,12 @@ const D2ED_RANKS = [
 ['mercLife', '傭兵生命（每級 +6%）', 5, true], ['mercResist', '傭兵抗性（每級 +5）', 5, true],
 ['mercDefense', '傭兵防禦（每級 +10%）', 5, true],
 ['rerolls', '重抽次數', 3, false], ['skips', '略過次數', 3, false], ['banishes', '放逐次數', 3, false], ['resurrect', '復活次數', 2, false],
-];
+];;
 function d2edExtraWorth(n) {
 let s = 0;
 for (let k = 1; k <= n; k++) s += 0.2 / Math.sqrt(k);
 return s;
-}
+};
 const D2ED_FIELDS = [
 ['life', '目前生命', '', 0], ['maxLife', '生命上限', '', 0], ['regen', '每秒恢復生命', '', 1],
 ['speed', '移動速度', '一開始是 150', 0], ['pickupRadius', '拾取範圍', '一開始是 70', 0],
@@ -69,50 +52,22 @@ const D2ED_FIELDS = [
 ['mastery.physical', '物理加成', '力量每 5 點 +0.05', 2], ['mastery.fire', '火焰加成', '', 2],
 ['mastery.cold', '冰寒加成', '', 2], ['mastery.lightning', '閃電加成', '', 2],
 ['mastery.poison', '毒素加成', '', 2], ['mastery.magic', '魔法加成', '', 2],
-];
+];;
 function d2edInRun() {
 return !!D2ED.player && !document.body.classList.contains('no-run');
-}
+};
 function d2edGet(path) {
 const p = D2ED.player;
-if (!p) return NaN;
-if (path === 'crit') return D2ED.extras && typeof D2ED.extras.crit === 'number' ? D2ED.extras.crit : NaN;
+if (path === 'crit') return D2ED.extras ? D2ED.extras.crit : NaN;
 const [a, b] = path.split('.');
-if (b) return p[a] && typeof p[a] === 'object' ? p[a][b] : NaN;
-return p[a];
-}
+return b ? p[a][b] : p[a];
+};
 function d2edSet(path, v) {
 const p = D2ED.player;
-if (!p) return;
-if (path === 'crit') {
-if (D2ED.extras) D2ED.extras.crit = v;
-return;
-}
+if (path === 'crit') { if (D2ED.extras) D2ED.extras.crit = v; return; }
 const [a, b] = path.split('.');
-if (b) {
-if (!p[a] || typeof p[a] !== 'object') p[a] = {};
-p[a][b] = v;
-} else {
-p[a] = v;
-}
-}
-function d2edEnforceLockedFields() {
-if (!d2edInRun() || !D2ED.player) return;
-const chg = D2ED.changed.get(D2ED.player);
-if (!chg) return;
-for (const [path, v] of Object.entries(chg)) {
-if (path === 'life') continue;
-if (typeof v === 'number' && Number.isFinite(v)) {
-const cur = d2edGet(path);
-if (Number.isFinite(cur) && Math.abs(cur - v) > 1e-6) {
-d2edSet(path, v);
-}
-}
-}
-if (typeof D2ED.player.maxLife === 'number' && typeof D2ED.player.life === 'number' && D2ED.player.life > D2ED.player.maxLife) {
-D2ED.player.life = D2ED.player.maxLife;
-}
-}
+if (b) p[a][b] = v; else p[a] = v;
+};
 function d2edBuildInstall() {
 if (Object.prototype.hasOwnProperty('unspent')) return;
 Object.defineProperty(Object.prototype, 'unspent', {
@@ -120,15 +75,13 @@ configurable: true, enumerable: false,
 get() { if (this && this.attributes && this.banished instanceof Set && this.kit) D2ED.build = this; return undefined; },
 set(v) { Object.defineProperty(this, 'unspent', { value: v, writable: true, enumerable: true, configurable: true }); },
 });
-}
+};
 function d2edBuildOf(p) {
 const b = D2ED.build;
-return p && b && b.kit && b.kit.id === p.cls && b.attributes && typeof b.attributes.strength === 'number' ? b : null;
-}
+return b && b.kit && b.kit.id === p.cls && b.attributes && typeof b.attributes.strength === 'number' ? b : null;
+};
 function d2edAttribute(attr, n) {
 const p = D2ED.player;
-if (!p) return false;
-if (!p.mastery || typeof p.mastery !== 'object') p.mastery = {};
 const build = d2edBuildOf(p);
 if (build) {
 const h = build.history || (build.history = []);
@@ -141,86 +94,86 @@ build.attributes[attr] -= 5;
 }
 if (!n) return false;
 }
+// 跟遊戲的屬性效果一樣（build 20261029：力量加 strDamage、敏捷加 dexDamage、精力加 energyDamage）
 if (attr === 'strength') {
-p.mastery.physical = (p.mastery.physical || 0) + 0.05 * n;
+p.mastery.physical += 0.05 * n;
 p.strDamage = (p.strDamage || 0) + 0.05 * n;
 } else if (attr === 'dexterity') {
-if (D2ED.extras && typeof D2ED.extras.crit === 'number') D2ED.extras.crit += 0.01 * n;
+if (D2ED.extras) D2ED.extras.crit += 0.01 * n;
 p.dexDamage = (p.dexDamage || 0) + 0.03 * n;
 p.dexterity = (p.dexterity || 0) + 5 * n;
 } else if (attr === 'vitality') {
 const life = (D2ED_LIFE_PER_VIT[p.cls] || 6) * 5 * n;
-p.maxLife = Math.max(1, (p.maxLife || 1) + life);
-p.life = Math.max(1, Math.min(p.maxLife, (p.life || 1) + life));
+p.maxLife = Math.max(1, p.maxLife + life);
+p.life = Math.max(1, Math.min(p.maxLife, p.life + life));
 } else if (attr === 'energy') {
-for (const el of D2ED_ELEMENTS) p.mastery[el] = (p.mastery[el] || 0) + 0.05 * n;
-p.energyDamage = (p.energyDamage || 0) + 0.05 * n;
+const per = (D2ED_ENERGY_PER_PT[p.cls] || 0.01) * 5 * n;
+for (const el of D2ED_ELEMENTS) p.mastery[el] += per;
+p.energyDamage = (p.energyDamage || 0) + per;
 }
 const added = D2ED.added.get(p) || {};
 added[attr] = (added[attr] || 0) + 5 * n;
 D2ED.added.set(p, added);
 return true;
-}
-const D2ED_KEEP_KEY = 'd2ed:runKeep';
-const D2ED_KEEP_SKIP = new Set(['life']);
+};
+const D2ED_KEEP_KEY = 'd2zh:runKeep';;
+const D2ED_KEEP_SKIP = new Set(['life']);;
 function d2edKeepRead() {
 try { const v = JSON.parse(localStorage.getItem(D2ED_KEEP_KEY)); return v && typeof v === 'object' ? { fields: v.fields || {}, attrs: v.attrs || {} } : null; } catch (_) { return null; }
-}
+};
 function d2edKeepWrite(keep) {
 try { keep ? localStorage.setItem(D2ED_KEEP_KEY, JSON.stringify(keep)) : localStorage.removeItem(D2ED_KEEP_KEY); } catch (e) { alert('無法儲存設定：' + e); }
-}
-const D2ED_PRESET_KEY = 'd2ed:runPresets';
-const D2ED_PRESET_MAX = 20;
+};
+const D2ED_PRESET_KEY = 'd2zh:runPresets';;
+const D2ED_PRESET_MAX = 20;;
 function d2edPresetsRead() {
 try {
 const v = JSON.parse(localStorage.getItem(D2ED_PRESET_KEY));
 return Array.isArray(v) ? v.filter(x => x && typeof x.name === 'string').map(x => ({ name: x.name, fields: x.fields || {}, attrs: x.attrs || {} })) : [];
 } catch (_) { return []; }
-}
+};
 function d2edPresetsWrite(list) {
 try { localStorage.setItem(D2ED_PRESET_KEY, JSON.stringify(list)); return true; } catch (e) { alert('無法儲存組合：' + e); return false; }
-}
+};
 function d2edPresetApply(p, preset) {
+for (const [path] of D2ED_FIELDS) {
+const v = preset.fields[path];
+if (typeof v === 'number' && Number.isFinite(v)) { d2edSet(path, v); d2edChanged(p)[path] = v; }
+}
+if (typeof preset.fields.maxLife === 'number') p.life = Math.min(p.life, p.maxLife);
 const added = D2ED.added.get(p) || {};
 let short = false;
 for (const attr of ['strength', 'dexterity', 'vitality', 'energy']) {
 const n = Math.trunc(((preset.attrs[attr] || 0) - (added[attr] || 0)) / 5);
 if (n && !d2edAttribute(attr, n)) short = true;
 }
-for (const [path] of D2ED_FIELDS) {
-const v = preset.fields[path];
-if (typeof v === 'number' && Number.isFinite(v)) { d2edSet(path, v); d2edChanged(p)[path] = v; }
-}
-if (typeof preset.fields.maxLife === 'number') p.life = Math.min(p.life, p.maxLife);
 const now = D2ED.added.get(p) || {};
 if (['strength', 'dexterity', 'vitality', 'energy'].some(a => (now[a] || 0) !== (preset.attrs[a] || 0))) short = true;
 return !short;
-}
+};
 function d2edChanged(p) {
 let c = D2ED.changed.get(p);
 if (!c) D2ED.changed.set(p, c = {});
 return c;
-}
+};
 function d2edKeepApply(p) {
 const keep = d2edKeepRead();
 if (!keep || D2ED.player !== p || D2ED.kept.has(p) || !d2edUnlocked() || !d2edInRun()) return;
 D2ED.kept.add(p);
-const build = d2edBuildOf(p);
-if (build && (build.history || []).length) {
-D2ED.added.set(p, { ...keep.attrs });
-} else {
-for (const [attr, points] of Object.entries(keep.attrs)) {
-const n = Math.trunc(points / 5);
-if (n && ['strength', 'dexterity', 'vitality', 'energy'].includes(attr)) d2edAttribute(attr, n);
-}
-}
 for (const [path] of D2ED_FIELDS) {
 const v = keep.fields[path];
 if (typeof v === 'number' && Number.isFinite(v)) { d2edSet(path, v); d2edChanged(p)[path] = v; }
 }
 if (typeof keep.fields.maxLife === 'number') p.life = p.maxLife;
-if (D2ED.panel) d2edRender();
+// 屬性加減會寫進 build 的 history、跟著存檔走：繼續的那一局（history 已經有紀錄）早就加過了，只記下點數不再加
+const build = d2edBuildOf(p);
+if (build && (build.history || []).length) D2ED.added.set(p, { ...keep.attrs });
+else for (const [attr, points] of Object.entries(keep.attrs)) {
+const n = Math.trunc(points / 5);
+if (n && ['strength', 'dexterity', 'vitality', 'energy'].includes(attr)) d2edAttribute(attr, n);
 }
+if (D2ED.panel) d2edRender();
+};
 function d2edKeepNotice() {
 const card = D2ED.panel && D2ED.panel.querySelector('.d2ed-card');
 if (!card || card.querySelector('.d2ed-modal')) return;
@@ -230,15 +183,15 @@ d2edEl('b', {}, '已記住這些修改'),
 d2edEl('ul', {}, d2edEl('li', {}, '「目前生命」不會記，因為每一局都不一樣。')),
 d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: () => modal.remove() }, '知道了'))));
 card.append(modal);
-}
+};
 function d2edKeepSchedule(p) {
 if (D2ED.kept.has(p)) return;
 setTimeout(() => d2edKeepApply(p), 1500);
-}
+};
 function d2edReadSave() {
 try { return JSON.parse(localStorage.getItem(D2ED_SAVE_KEY) || '{}') || {}; } catch (_) { return {}; }
-}
-const D2ED_RUN_COUNTS = [['rerolls', 'build'], ['skips', 'build'], ['banishes', 'build'], ['resurrect', 'hero', 'revives']];
+};
+const D2ED_RUN_COUNTS = [['rerolls', 'build'], ['skips', 'build'], ['banishes', 'build'], ['resurrect', 'hero', 'revives']];;
 function d2edSyncRunCounts(save, oldRanks, newRanks) {
 for (const hero of Object.values(save.heroes || {})) {
 const run = hero && hero.run;
@@ -249,7 +202,7 @@ if (!diff || !box || typeof box[field] !== 'number') continue;
 box[field] = Math.max(0, Math.min(99, box[field] + diff));
 }
 }
-}
+};
 function d2edWriteSaveAndReload(gold, ranks) {
 const write = () => {
 const save = d2edReadSave();
@@ -269,40 +222,38 @@ try { localStorage.setItem(D2ED_SAVE_KEY, JSON.stringify(save)); } catch (e) { a
 write();
 addEventListener('pagehide', write);
 location.reload();
-}
+};
 function d2edEl(tag, attrs, ...kids) {
 const e = document.createElement(tag);
 for (const [k, v] of Object.entries(attrs || {})) {
 if (k === 'style') e.style.cssText = v;
 else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : String(v));
+else e.setAttribute(k, v);
 }
 for (const k of kids) if (k != null) e.append(k);
 return e;
-}
+};
 function d2edRound(v, digits) {
 return Number.isFinite(v) ? String(Number(v.toFixed(digits))) : '';
-}
+};
 function d2edToast(msg) {
 const t = D2ED.panel && D2ED.panel.querySelector('.d2ed-msg');
-if (t) {
+if (!t) return;
 t.textContent = msg;
 clearTimeout(t._h);
 t._h = setTimeout(() => { t.textContent = ''; }, 2500);
-return;
-}
-console.log('[大神系統]', msg);
-}
+};
 function d2edRunSection() {
 const box = d2edEl('section', { class: 'd2ed-sec' }, d2edEditTitle('本局人物'));
 if (!d2edInRun()) {
 box.append(d2edEl('p', { class: 'd2ed-note' },
-D2ED.player ? '目前不在遊戲中。進入遊戲後即可直接修改。'
-: '還沒抓到人物資料：進入遊戲、打到第一隻怪物後就會出現。'));
+D2ED.player ? '目前不在遊戲中。進入遊戲後，點畫面上的「大賢者」按鈕。'
+: '還沒抓到人物資料：進入遊戲、打到第一隻怪物後就會出現（書籤要在進遊戲前或遊戲中按過一次）。'));
 return box;
 }
 const p = D2ED.player;
 const added = D2ED.added.get(p) || {};
+// 勾了「記住」：每次修改後把這個人物目前的修改存起來
 const remember = () => {
 if (!d2edKeepRead()) return;
 const fields = {};
@@ -320,32 +271,23 @@ remember(); d2edRender();
 const now = build && D2ED_ATTR_BASE[p.cls] ? d2edEl('small', { class: 'd2ed-now' }, '目前 ' + (D2ED_ATTR_BASE[p.cls][k] + build.attributes[k])) : null;
 attrs.append(d2edEl('div', { class: 'd2ed-attr' }, d2edEl('b', {}, name, now), btn('－5', -1), count, btn('＋5', 1)));
 }
-box.append(d2edEl('p', { class: 'd2ed-note' }, '屬性加減跟升級時選屬性卡一樣，按下就生效（不用按套用），角色畫面的數值也會跟著變；進到下一幕之後，「儲存並離開」再繼續也會保留。中間是用書籤加減的點數。'), attrs);
+box.append(d2edEl('p', { class: 'd2ed-note' }, '屬性加減跟升級時選屬性卡一樣，按下就生效（不用按套用），角色畫面的數值也會跟著變；進到下一幕（遊戲存檔點）之後，「儲存並離開」再繼續也會保留。中間是用書籤加減的點數。'), attrs);
 const grid = d2edEl('div', { class: 'd2ed-grid' });
 const inputs = [];
 for (const [path, name, hint, digits] of D2ED_FIELDS) {
-const curVal = d2edGet(path);
-const input = d2edEl('input', { type: 'number', step: digits ? String(1 / 10 ** digits) : '1', value: d2edRound(curVal, digits) });
-input.dataset.shown = input.value;
+const input = d2edEl('input', { type: 'number', step: digits ? String(1 / 10 ** digits) : '1', value: d2edRound(d2edGet(path), digits) });
+input.dataset.shown = input.value;   // 顯示的是四捨五入的值：沒動過的欄位不要拿它蓋回去
 inputs.push([path, input]);
 grid.append(d2edEl('label', {}, d2edEl('span', {}, name, hint ? d2edEl('small', {}, hint) : ''), input));
 }
 const apply = () => {
 let n = 0;
 for (const [path, input] of inputs) {
-const rawStr = String(input.value ?? '').trim();
-if (rawStr === '') continue;
-const v = Number(rawStr);
-if (!Number.isFinite(v)) continue;
-const prevShown = Number(input.dataset.shown);
-const changedFromShown = rawStr !== input.dataset.shown || (Number.isFinite(prevShown) && Math.abs(v - prevShown) > 1e-9);
-if (!changedFromShown) continue;
-d2edSet(path, v);
-d2edChanged(p)[path] = v;
-n++;
+const v = Number(input.value);
+if (input.value === '' || !Number.isFinite(v) || input.value === input.dataset.shown) continue;
+if (Math.abs(v - d2edGet(path)) > 1e-9) { d2edSet(path, v); d2edChanged(p)[path] = v; n++; }
 }
-if (typeof p.maxLife === 'number' && typeof p.life === 'number' && p.life > p.maxLife) p.life = p.maxLife;
-d2edEnforceLockedFields();
+if (p.life > p.maxLife) p.life = p.maxLife;
 remember();
 d2edRender();
 d2edToast(n ? `已套用 ${n} 項` : '下面的欄位沒有變更（上方屬性 ±5 按下就已生效）');
@@ -361,12 +303,14 @@ d2edToast(keepBox.checked ? '已記住目前的修改' : '已取消記住');
 if (keepBox.checked) d2edKeepNotice();
 });
 const keepCount = keep ? Object.keys(keep.fields).length + Object.values(keep.attrs).filter(Boolean).length : 0;
+// 修改組合：下拉選單選一筆、名稱框可改名；「存成組合」用名稱框的名字（同名就覆蓋），沒打名字就用「組合 N」
 const presets = d2edPresetsRead();
 const pick = d2edEl('select', { class: 'd2ed-preset', 'aria-label': '修改組合' },
 d2edEl('option', { value: '' }, presets.length ? `已存的組合（${presets.length}/${D2ED_PRESET_MAX}）` : '還沒有存組合'),
 ...presets.map((x, i) => d2edEl('option', { value: String(i) }, x.name)));
 const nameBox = d2edEl('input', { type: 'text', class: 'd2ed-preset-name', maxlength: '20', placeholder: '組合名稱' });
 const chosen = () => pick.value === '' ? -1 : Number(pick.value);
+// 面板重畫後保留剛才選的那一筆（記名字，刪除或改名後找不到就回到未選）
 const keepPick = name => { D2ED.presetName = name || ''; };
 const was = presets.findIndex(x => x.name === D2ED.presetName);
 if (was >= 0) { pick.value = String(was); nameBox.value = presets[was].name; }
@@ -421,11 +365,10 @@ const renameBtn = d2edEl('button', { type: 'button', onclick: renamePreset }, '�
 const delBtn = d2edEl('button', { type: 'button', onclick: deletePreset }, '刪除');
 const sync = () => { const none = chosen() < 0; loadBtn.disabled = none; renameBtn.disabled = none; delBtn.disabled = none; };
 sync();
-nameBox.addEventListener('keydown', e => e.stopPropagation());
+nameBox.addEventListener('keydown', e => e.stopPropagation());   // 別讓遊戲吃掉打字的按鍵
 box.append(grid, d2edEl('div', { class: 'd2ed-row' },
 d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: apply }, '套用'),
-d2edEl('button', { type: 'button', onclick: () => { p.life = p.maxLife; d2edRender(); d2edToast('生命已補滿'); } }, '生命補滿'),
-d2edEl('button', { type: 'button', onclick: d2ecConfirm }, '裝備創造')),
+d2edEl('button', { type: 'button', onclick: () => { p.life = p.maxLife; d2edRender(); d2edToast('生命已補滿'); } }, '生命補滿')),
 d2edEl('div', { class: 'd2ed-keeprow' },
 d2edEl('label', { class: 'd2ed-keep' }, keepBox, '記住這些修改，下次開遊戲、換一局或繼續存檔時自動套用'),
 d2edEl('div', { class: 'd2ed-presets' },
@@ -435,11 +378,11 @@ d2edEl('p', { class: 'd2ed-note' }, keep
 ? `已記住 ${keepCount} 項（每個職業都會套用；之後的修改也會一起記住）。取消勾選就不再自動套用。`
 : '沒勾選時下面的欄位只對這一局有效：「儲存並離開」後再繼續，會回到原本的數值（屬性加減跟升級選的一樣，進下一幕後會保留）。'));
 return box;
-}
+};
 function d2edSaveSection() {
 const box = d2edEl('section', { class: 'd2ed-sec' }, d2edEditTitle('永久升級（存檔）'));
 if (!document.body.classList.contains('no-run')) {
-box.append(d2edEl('p', { class: 'd2ed-note' }, '遊戲中不能改存檔。請「儲存並離開遊戲」，在主選單的大神系統修改。'));
+box.append(d2edEl('p', { class: 'd2ed-note' }, '遊戲中不能改存檔（遊戲會蓋回去）。請「儲存並離開遊戲」，在主選單點「大賢者」按鈕修改。'));
 return box;
 }
 const save = d2edReadSave();
@@ -453,6 +396,7 @@ const top = endless ? max + D2ED_EXTRA_MAX : max;
 const now = (ranks[key] || 0) + (endless && ranks[key] >= max ? extraRanks[key] || 0 : 0);
 const input = d2edEl('input', { type: 'number', min: '0', max: String(top), step: '1', value: String(now) });
 const hint = d2edEl('small', {});
+// 可超過上限的項目：顯示超過後實際等於幾級，讓玩家知道會縮水
 const showHint = () => {
 const v = Math.max(0, Math.floor(Number(input.value) || 0));
 hint.textContent = !endless ? `0～${max}（不能超過）`
@@ -479,15 +423,15 @@ if (confirm('要儲存並重新載入遊戲嗎？')) d2edWriteSaveAndReload(g, o
 box.append(d2edEl('p', { class: 'd2ed-note' }, '恰西賣的永久升級，每個英雄都適用。大部分項目可以超過上限（最多再加 999 級），但超過的部分效果會遞減；重抽、略過、放逐、復活不能超過上限。'), grid,
 d2edEl('div', { class: 'd2ed-row' },
 d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: apply }, '儲存並重新載入'),
-d2edEl('button', { type: 'button', onclick: fill }, '全部填滿')));
+d2edEl('button', { type: 'button', onclick: fill }, '全部填滿')),
+d2edEl('p', { class: 'd2ed-note' }, window.__D2ZH_DESKTOP ? '儲存後遊戲會重新載入，中文會自動恢復。' : '儲存後頁面會重新載入，要再點一次書籤才會出現按鈕。'));
 return box;
-}
-
-const D2ED_UNLOCK_KEY = 'd2ed:editUnlocked';
-const D2ED_LB_QUEUE_KEY = 'd2s:leaderboard-queue';
+};
+const D2ED_UNLOCK_KEY = 'd2zh:editUnlocked';;
+const D2ED_LB_QUEUE_KEY = 'd2s:leaderboard-queue';;
 function d2edUnlocked() {
-try { return localStorage.getItem(D2ED_UNLOCK_KEY) === '1'; } catch (_) { return false; }
-}
+try { return localStorage.getItem(D2ED_UNLOCK_KEY) !== '0'; } catch (_) { return true; }
+};
 function d2edKeepLeaderboardOff() {
 const rawSet = Storage.prototype.setItem;
 Storage.prototype.setItem = function (key, value) {
@@ -498,7 +442,7 @@ if (save && typeof save === 'object' && !(save.leaderboard && save.leaderboard.o
 save.leaderboard = { ...save.leaderboard, off: true };
 value = JSON.stringify(save);
 }
-} catch (_) {}
+} catch (_) { /* 不是 JSON 就照原樣寫 */ }
 }
 if (this === window.localStorage && key === D2ED_LB_QUEUE_KEY && d2edUnlocked()) {
 this.removeItem(key);
@@ -506,6 +450,7 @@ return;
 }
 return rawSet.call(this, key, value);
 };
+// 恰西的鐵砧（淬鍊／清除／地獄熔爐／升級）也走同一個網址：POST /api/leaderboard/forge，那不是排行榜紀錄，不能擋（擋了遊戲會說「沒有連線」）
 const D2ED_LB_ALLOW = /^\/?forge(?:[/?#]|$)/;
 const isLeaderboardPost = (url, init) => {
 const m = /\/api\/leaderboard(\/.*)?$/.exec(String(url && url.url || url));
@@ -516,12 +461,17 @@ window.fetch = function (url, init) {
 if (d2edUnlocked() && isLeaderboardPost(url, init)) return Promise.resolve(new Response('', { status: 403 }));
 return rawFetch.apply(this, arguments);
 };
+// 電腦版經由 d2app.leaderboard(方法, 路徑, 內容) 送出；物件被鎖住就改不了，至少上面的佇列還擋得住紀錄
+try {
+const app = window.d2app, raw = app && app.leaderboard;
+if (typeof raw === 'function') {
+app.leaderboard = function (method, path) {
+if (d2edUnlocked() && /^post$/i.test(method) && !D2ED_LB_ALLOW.test(String(path || ''))) return Promise.resolve({ status: 403, body: null });
+return raw.apply(this, arguments);
+};
 }
-function d2edLockSection() {
-return d2edEl('section', { class: 'd2ed-sec' }, d2edEl('h3', {}, '修改功能'),
-d2edEl('p', { class: 'd2ed-note' }, '遊戲中可以修改這一局的人物；在主選單可以修改恰西的永久升級。啟用後會自動關閉排行榜上傳。'),
-d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: d2edConfirmUnlock }, '啟用修改功能')));
-}
+} catch (_) { /* contextBridge 的物件唯讀 */ }
+};
 function d2edConfirmUnlock() {
 const card = D2ED.panel && D2ED.panel.querySelector('.d2ed-card');
 if (!card || card.querySelector('.d2ed-modal')) return;
@@ -530,59 +480,57 @@ const modal = d2edEl('div', { class: 'd2ed-modal' });
 const close = () => modal.remove();
 const ok = () => {
 try { localStorage.setItem(D2ED_UNLOCK_KEY, '1'); } catch (e) { alert('無法啟用：' + e); return; }
+// 遊戲中：不重新載入，直接打開修改頁面（排行榜上傳由 d2edKeepLeaderboardOff 擋住，遊戲下次存檔就會寫成關閉）
+// 確認窗掛在 .d2ed-card 上，d2edRender 只重畫 .d2ed-body，要自己關掉
 if (!inMenu) { close(); d2edRender(); return; }
 try {
 const write = () => { const save = d2edReadSave(); save.leaderboard = { ...save.leaderboard, off: true }; localStorage.setItem(D2ED_SAVE_KEY, JSON.stringify(save)); };
 write();
-addEventListener('pagehide', write);
+addEventListener('pagehide', write);   // 遊戲關頁前若再寫一次存檔，這裡最後再蓋回關閉
 } catch (e) { alert('存檔寫入失敗：' + e); return; }
 location.reload();
 };
 modal.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '確認啟用修改功能' },
-d2edEl('b', {}, '啟用修改功能？'),
+d2edEl('b', {}, '修改後無法上排行榜！確認使用嗎？'),
 d2edEl('ul', {},
 d2edEl('li', {}, '會自動關閉遊戲的「傳送我的紀錄」（排行榜上傳），之後維持關閉。'),
-d2edEl('li', {}, !inMenu ? '確認後馬上可以修改這一局的人物。' : '確認後遊戲會重新載入。')),
+d2edEl('li', {}, '已經在排行榜上的紀錄不受影響。'),
+d2edEl('li', {}, !inMenu ? '確認後馬上可以修改這一局的人物（不用離開遊戲）。'
+: window.__D2ZH_DESKTOP ? '確認後遊戲會重新載入，中文會自動恢復。' : '確認後頁面會重新載入，要再點一次書籤才會出現按鈕。')),
 d2edEl('div', { class: 'd2ed-row' },
 d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: ok }, '確認'),
 d2edEl('button', { type: 'button', onclick: close }, '取消'))));
 card.append(modal);
-}
+};
 function d2edConfirmRelock() {
 const card = D2ED.panel && D2ED.panel.querySelector('.d2ed-card');
 if (!card || card.querySelector('.d2ed-modal')) return;
 const modal = d2edEl('div', { class: 'd2ed-modal' });
 const close = () => modal.remove();
-const relock = () => { try { localStorage.removeItem(D2ED_UNLOCK_KEY); } catch (_) {} close(); d2edRender(); };
+const relock = () => { try { localStorage.setItem(D2ED_UNLOCK_KEY, '0'); } catch (_) { /* 無痕視窗 */ } close(); d2edRender(); };
 modal.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '確認關閉修改功能' },
 d2edEl('b', {}, '關閉修改功能？'),
-d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '隱藏修改功能，不再強制關閉排行榜上傳。'),
+d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '隱藏人物和永久升級的修改區塊。之後要用，再按「人物修改」就會出現。'),
 d2edEl('div', { class: 'd2ed-row' },
 d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: relock }, '確認'),
 d2edEl('button', { type: 'button', onclick: close }, '取消'))));
 card.append(modal);
-}
+};
 function d2edEditTitle(title) {
 return d2edEl('h3', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 8px' }, title,
 d2edEl('button', { type: 'button', style: 'flex: none; font-size: 13px; font-weight: normal', onclick: d2edConfirmRelock }, '關閉修改功能'));
-}
-
-const D2GAME = { proto: null, game: null, tries: 0 };
-const D2FORGE_KEY = 'd2zh:forgeSure';
-const D2FORGE_SHOW = true;
-const D2IE_AFFIX_SHOW = true;
-const D2IE_TEMPER_MAX = 10;
-const D2IE_SLOT = { weapon: '武器', shield: '副手', helm: '頭盔', head: '頭盔', body: '身體護甲', armor: '身體護甲', gloves: '手套', belt: '腰帶', boots: '靴子', amulet: '護身符', ring: '戒指', ring1: '左戒指', ring2: '右戒指', ringLeft: '左戒指', ringRight: '右戒指' };
-const D2IE = { overlay: null, pick: null, pools: new Map() };
-const D2IE_IS_AFF = m => !m.implicit && !m.auto && !m.staff;
-
+};
+const D2GAME = { proto: null, game: null, tries: 0 };;
+const D2FORGE_KEY = 'd2zh:forgeSure';;
+const D2FORGE_SHOW = true;;
+const D2IE_AFFIX_SHOW = true;;
 function d2forgeSureOn() {
 if (!D2FORGE_SHOW) return false;
 try { return localStorage.getItem(D2FORGE_KEY) !== '0'; } catch (_) { return true; }
-}
+};
 function d2gameUrls() {
 return [...new Set([...performance.getEntriesByType('resource').map(e => e.name), ...[...document.querySelectorAll('script[src]')].map(e => e.src), ...[...document.querySelectorAll('link[rel=modulepreload]')].map(e => e.href)])].filter(n => /\/assets\/[^/]+\.js(\?|$)/.test(n) && !/\/ko-/.test(n));
-}
+};
 async function d2gameInstall() {
 if (D2GAME.proto) return true;
 const urls = d2gameUrls();
@@ -596,16 +544,19 @@ if (P && typeof P.forgeTry === 'function' && typeof P.tick === 'function' && typ
 }
 if (first.includes(url)) continue;
 }
+// 遊戲模組可能還沒載完：過幾秒再找（最多 10 次）
 if (++D2GAME.tries < 10) setTimeout(d2gameInstall, 3000);
 return false;
-}
+};
 function d2gamePatch(P) {
-if (P.__d2edPatched) { D2GAME.proto = P; return; }
-P.__d2edPatched = true;
+if (P.__d2zhPatched) { D2GAME.proto = P; return; }
+P.__d2zhPatched = true;
 D2GAME.proto = P;
 const rawTick = P.tick;
 P.tick = function () { D2GAME.game = this; return rawTick.apply(this, arguments); };
 const rawTry = P.forgeTry;
+// 20261120.1 起：forgeTry(職業, 等級, 動作, 回呼)，離線的淬鍊結果在本機用亂數決定（不再問伺服器），也沒有 giveEssences 了。
+// 淬鍊失敗：把這次扣掉的精華在存檔裡補回去再試；地獄熔爐失敗：照遊戲的成功規則在本機把每行加倍（單行上限 100000）。
 P.forgeTry = async function (cls, level, act) {
 D2GAME.game = this;
 if (!d2forgeSureOn() || (act !== 'temper' && act !== 'hellforge')) return rawTry.apply(this, arguments);
@@ -615,7 +566,7 @@ for (let i = 0; i < 60; i++) {
 const snap = d2forgeEssenceSnap(this.save);
 r = await rawTry.apply(this, arguments);
 if (!r || r.text !== 'The temper failed') return r;
-if (!d2forgeEssenceRestore(this, cls, snap)) return r;
+if (!d2forgeEssenceRestore(this, cls, snap)) return r;   // 補不回去就停，免得一直扣
 }
 return r;
 }
@@ -627,40 +578,30 @@ const it = d2gameFindItem(this.save, this.anvil);
 if (it) {
 const t = {};
 for (const [k, n] of Object.entries(t0)) t[k] = Math.min(n * 2, 1e5);
-this.changeGear(cls, () => { it.forge = { ...(it.forge || {}), t, hf: 1 }; });
+// 20261204.1 起成功＝hf:1＋g:1（只有 hf 沒有 g＝失敗過，回到上限可再試）
+this.changeGear(cls, () => { it.forge = { ...(it.forge || {}), t, hf: 1, g: 1 }; });
 return { ...r, text: 'All tempers doubled', color: 'gold' };
 }
 }
 return r;
 };
-}
-function d2forgeEssenceSnap(save) {
-const out = [], seen = new Set();
-const walk = (o, depth) => {
-if (!o || typeof o !== 'object' || seen.has(o) || depth > 7) return;
-seen.add(o);
-if (Array.isArray(o)) o.forEach((v, i) => {
-if (v && typeof v === 'object' && v.type === 'essence' && typeof v.count === 'number') {
-out.push({ arr: o, i, item: v, count: v.count, copy: JSON.parse(JSON.stringify(v)) });
-}
-});
-for (const v of Array.isArray(o) ? o : Object.values(o)) walk(v, depth + 1);
 };
-walk(save, 0);
-return out;
-}
+const D2FORGE_ESSENCE = 'Burning Essence of Terror';;
+const d2forgeEssences = save => Array.isArray(save && save.essences) ? save.essences : [];;
+const d2forgeEssenceCount = save => d2forgeEssences(save).reduce((n, v) => n + (v && v.base === D2FORGE_ESSENCE ? v.count || 1 : 0), 0);;
+function d2forgeEssenceSnap(save) {
+return { count: d2forgeEssenceCount(save), list: JSON.parse(JSON.stringify(d2forgeEssences(save).filter(v => v && v.base === D2FORGE_ESSENCE))) };
+};
 function d2forgeEssenceRestore(game, cls, snap) {
-const fix = snap.filter(s => !s.arr.includes(s.item) || s.item.count < s.count);
-if (!fix.length || typeof game.changeGear !== 'function') return false;
+if (!snap.list.length || d2forgeEssenceCount(game.save) >= snap.count || typeof game.changeGear !== 'function') return false;
 game.changeGear(cls, () => {
-for (const s of fix) {
-if (s.arr.includes(s.item)) s.item.count = s.count;
-else if (s.arr[s.i] == null) s.arr[s.i] = s.copy;
-else s.arr.splice(s.i, 0, s.copy);
-}
+const keep = d2forgeEssences(game.save).filter(v => v && v.base !== D2FORGE_ESSENCE);
+const list = JSON.parse(JSON.stringify(snap.list));
+if (Array.isArray(game.save.essences)) game.save.essences.splice(0, game.save.essences.length, ...list, ...keep);
+else game.save.essences = [...list, ...keep];
 });
 return true;
-}
+};
 function d2gameFindItem(save, id) {
 if (!save || !id) return null;
 const seen = new Set();
@@ -675,11 +616,38 @@ if (hit) return hit;
 return null;
 };
 return walk(save, 0);
-}
+};
+function d2edForgeSection() {
+const on = d2forgeSureOn();
+const toggle = () => {
+try { localStorage.setItem(D2FORGE_KEY, on ? '0' : '1'); } catch (e) { alert('無法儲存設定：' + e); return; }
+d2edRender(); d2edToast(on ? '鐵砧必定成功已關閉' : '鐵砧必定成功已開啟');
+};
+const game = D2GAME.game;
+const ready = !!(game && game.kit && game.save);
+return d2edEl('section', { class: 'd2ed-sec' }, d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: d2ecConfirm }, '裝備創造')),
+D2FORGE_SHOW ? d2edEl('p', { class: 'd2ed-note' }, '鐵砧必定成功：淬鍊失敗時自動退回精華再試，直到成功；地獄熔爐一定是「淬鍊全部加倍」。') : null,
+D2FORGE_SHOW ? d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉鐵砧必定成功' : '開啟鐵砧必定成功'),
+d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, on ? '目前：開啟' : '目前：關閉')) : null,
+d2edEl('p', { class: 'd2ed-note' }, D2IE_AFFIX_SHOW ? '選身上或物品欄的裝備，直接指定每一行的強化次數，或自己挑選、調整裝備上的詞綴。' : '選身上或物品欄的裝備，直接指定每一行能力的強化次數（跟恰西鐵砧一樣，每件最多 10 次）。'),
+d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', ...(!ready && { disabled: '' }), onclick: d2ieShow }, '裝備修改'),
+ready ? null : d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, '選好英雄（進營地或遊戲中）後才能使用')));
+};
+const D2IE = { overlay: null, pick: null, pools: new Map() };;
+const D2IE_SLOT = { weapon: '武器', shield: '副手', helm: '頭盔', head: '頭盔', body: '身體護甲', armor: '身體護甲', gloves: '手套', belt: '腰帶', boots: '靴子', amulet: '護身符', ring: '戒指', ring1: '左戒指', ring2: '右戒指', ringLeft: '左戒指', ringRight: '右戒指' };;
+const D2IE_TEMPER_MAX = 10;;
+const d2ieHellforged = item => !!(item && item.forge && item.forge.g);;
+function d2ieTemperCap(item, lines) {
+let cap = null;
+// 20261204.1 起鐵砧畫面的 cap 是未加倍的上限；熔爐成功過的照遊戲讀檔規則最多 2 倍（上限 20）
+try { const v = D2EC.api.anvilLines(item, 0, d2ieLevel(), 1); if (v && typeof v.cap === 'number') cap = d2ieHellforged(item) ? Math.min(v.cap * 2, 2 * D2IE_TEMPER_MAX) : v.cap; } catch (_) { /* 用公式 */ }
+if (cap === null) cap = Math.min(D2IE_TEMPER_MAX, 2 * (lines || []).filter(l => l.key).reduce((a, l) => a + (l.rolls || 1), 0)) * (d2ieHellforged(item) ? 2 : 1);
+return cap;
+};
 function d2ieGame() {
 const g = D2GAME.game;
 return g && g.kit && g.save ? g : null;
-}
+};
 function d2ieEntries() {
 const g = d2ieGame();
 if (!g) return [];
@@ -690,27 +658,22 @@ const sets = (save.weaponSets || {})[kit];
 if (sets && typeof sets === 'object') for (const [slot, it] of Object.entries(sets)) if (ok(it)) out.push({ where: '副武器組・' + (D2IE_SLOT[slot] || slot), item: it });
 for (const it of (save.inventoryByClass || {})[kit] || []) if (ok(it)) out.push({ where: '物品欄', item: it });
 return out;
-}
+};
 function d2ieLevel() {
 const g = d2ieGame();
 return (D2ED.player && D2ED.player.level) || (g && g.world && g.world.player && g.world.player.level) || 1;
-}
+};
 function d2ieAnvilLines(item) {
 const f = D2EC.api && D2EC.api.anvilLines;
 if (!f) return null;
 try { return f(item, 0, d2ieLevel(), 1).lines || []; } catch (_) { return null; }
-}
-function d2ieTemperCap(item) {
-return item.forge && item.forge.hf ? D2IE_TEMPER_MAX * 2 : D2IE_TEMPER_MAX;
-}
-function d2ieModName(stat) {
-return stat;
-}
+};
 function d2ieModText(item, mod) {
 const lines = d2ieAnvilLines({ ...item, mods: [mod], stats: undefined, bonus: undefined, forge: undefined, sockets: undefined, socketed: undefined, rarity: 'magic' });
 const text = lines && lines.map(l => l.text).filter(Boolean).join('、');
-return text || `${d2ieModName(mod.stat)} ${mod.value}`;
-}
+return text ? d2ecTr(text) : `${d2ecModName(mod.stat)} ${mod.value}`;
+};
+const d2ieIsAffix = m => !m.implicit && !m.auto && !m.staff;;
 function d2ieAffixPool(base) {
 if (D2IE.pools.has(base)) return D2IE.pools.get(base);
 const pool = new Map();
@@ -718,9 +681,10 @@ for (const roll of (D2EC.api && D2EC.api.rollers) || []) {
 for (let n = 0; n < 600; n++) {
 let it;
 try { it = roll({ base }, 1 + (n % 99), 99, undefined); } catch (_) { break; }
+// 20261120.1 起稀有產生器遇到有獨特的底材會直接做獨特，獨特的能力不是詞綴，跳過
 if (!it || (it.rarity !== 'magic' && it.rarity !== 'rare')) continue;
 for (const m of it.mods || []) {
-if (!D2IE_IS_AFF(m) || typeof m.stat !== 'string' || typeof m.value !== 'number') continue;
+if (!d2ieIsAffix(m) || typeof m.stat !== 'string' || typeof m.value !== 'number') continue;
 const p = pool.get(m.stat);
 if (!p) pool.set(m.stat, { stat: m.stat, lo: m.value, hi: m.value, mod: { ...m } });
 else { p.lo = Math.min(p.lo, m.value); p.hi = Math.max(p.hi, m.value); }
@@ -729,29 +693,13 @@ else { p.lo = Math.min(p.lo, m.value); p.hi = Math.max(p.hi, m.value); }
 }
 D2IE.pools.set(base, pool);
 return pool;
-}
-function d2ieChange(item, fn) {
-const g = d2ieGame();
-if (!g) return false;
-g.changeGear(g.kit.id, () => fn(item));
-return true;
-}
-function d2ieReplace(item, next) {
-delete next.roll;
-let ready = null;
-try { ready = D2EC.api.normalize(JSON.parse(JSON.stringify(next))); } catch (_) { ready = null; }
-if (!ready) return false;
-return d2ieChange(item, it => {
-for (const k of Object.keys(it)) delete it[k];
-Object.assign(it, ready);
-});
-}
+};
 function d2ieClose() {
 if (!D2IE.overlay) return;
 D2IE.overlay.remove();
 D2IE.overlay = null;
 D2IE.pick = null;
-}
+};
 function d2ieMsg(text, bad) {
 const msg = D2IE.overlay && D2IE.overlay.querySelector('.d2ec-editor .d2ec-msg');
 if (!msg) return;
@@ -759,7 +707,23 @@ msg.textContent = text;
 msg.style.color = bad ? '#ff8a7a' : '';
 clearTimeout(msg._h);
 msg._h = setTimeout(() => { msg.textContent = ''; }, 4000);
-}
+};
+function d2ieChange(item, fn) {
+const g = d2ieGame();
+if (!g) return false;
+g.changeGear(g.kit.id, () => fn(item));
+return true;
+};
+function d2ieReplace(item, next) {
+delete next.roll;   // 有 roll 的物品讀檔時會照種子重骰，改過的詞綴會不見
+let ready = null;
+try { ready = D2EC.api.normalize(JSON.parse(JSON.stringify(next))); } catch (_) { ready = null; }
+if (!ready) return false;
+return d2ieChange(item, it => {
+for (const k of Object.keys(it)) delete it[k];
+Object.assign(it, ready);
+});
+};
 async function d2ieShow() {
 if (D2IE.overlay || D2EC.overlay) return;
 if (!d2ieGame()) { d2edToast('還沒抓到遊戲資料，請進營地或遊戲後再試'); return; }
@@ -775,11 +739,9 @@ if (type === 'keydown' && e.key === 'Escape') d2ieClose();
 document.body.append(overlay);
 const api = await d2ecLoad();
 if (D2IE.overlay !== overlay) return;
-if (!api) { list.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, '讀不到遊戲的裝備資料。')); return; }
+if (!api) { list.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, d2ecFailText())); return; }
 d2ieList();
-const entries = d2ieEntries();
-if (entries.length) d2ieSelect(entries[0].item);
-}
+};
 function d2ieList() {
 const list = D2IE.overlay && D2IE.overlay.querySelector('.d2ec-results');
 if (!list) return;
@@ -788,20 +750,20 @@ if (!entries.length) { list.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, 
 list.replaceChildren(...entries.map(en => {
 const it = en.item;
 const b = d2edEl('button', { type: 'button', class: 'd2ec-result d2ec-r-' + it.rarity, onclick: () => d2ieSelect(it) },
-d2ecIcon(it.rarity, it.name, it.base), d2edEl('span', {}, it.name, d2edEl('small', {}, en.where)));
+d2ecIcon(it.rarity, it.name, it.base), d2edEl('span', {}, d2ecTr(it.name), d2edEl('small', {}, en.where)));
 b.classList.toggle('on', D2IE.pick === it);
 return b;
 }));
-}
+};
 function d2ieSelect(item) {
 D2IE.pick = item;
 d2ieList();
 const box = D2IE.overlay.querySelector('.d2ec-editor');
-const rarityZh = { normal: '普通', magic: '魔法', rare: '稀有', unique: '獨特', set: '套裝', runeword: '符文之語' }[item.rarity] || item.rarity;
+const rarityZh = { normal: '普通', magic: '魔法', rare: '稀有', unique: '獨特', set: '套裝', runeword: '符文之語', crafted: '打造' }[item.rarity] || item.rarity;
 const head = d2edEl('div', { class: 'd2ec-title d2ec-r-' + item.rarity }, d2ecIcon(item.rarity, item.name, item.base),
-d2edEl('div', {}, d2edEl('b', {}, item.name), d2edEl('small', {}, `${rarityZh}・${item.base}`)));
+d2edEl('div', {}, d2edEl('b', {}, d2ecTr(item.name)), d2edEl('small', {}, `${rarityZh}・${d2ecTr(item.base)}`)));
 box.replaceChildren(head, ...d2ieTemperPart(item), ...(D2IE_AFFIX_SHOW ? d2ieAffixPart(item) : []), d2edEl('div', { class: 'd2ec-actions' }, d2edEl('span', { class: 'd2ec-msg' })));
-}
+};
 function d2ieTemperPart(item) {
 const out = [d2edEl('h4', {}, '指定強化')];
 const lines = d2ieAnvilLines(item);
@@ -809,7 +771,7 @@ if (!lines) { out.push(d2edEl('p', { class: 'd2ec-fixed' }, '讀不到鐵砧的�
 const rows = lines.filter(l => l.key);
 if (!rows.length) { out.push(d2edEl('p', { class: 'd2ec-fixed' }, '這件裝備沒有可以強化的能力。')); return out; }
 const held = (item.forge && item.forge.t) || {};
-const cap = d2ieTemperCap(item);
+const cap = d2ieTemperCap(item, rows);
 const reads = [];
 const total = d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' });
 const showTotal = () => {
@@ -818,7 +780,7 @@ total.textContent = `合計 ${sum} / ${cap} 次`;
 total.style.color = sum > cap ? '#ff8a7a' : '';
 };
 for (const l of rows) {
-const row = d2ecNumberRow(v => `${l.text}（強化 ${v} 次）`, 0, cap, Math.min(cap, held[l.key] || 0), read => reads.push([l.key, read]));
+const row = d2ecNumberRow(v => `${d2ecTr(l.text)}（強化 ${v} 次）`, 0, cap, Math.min(cap, held[l.key] || 0), read => reads.push([l.key, read]));
 row.querySelector('input').addEventListener('input', showTotal);
 out.push(row);
 }
@@ -838,22 +800,20 @@ if (!ok) { d2ieMsg('找不到遊戲資料，沒有套用', true); return; }
 d2ieSelect(item);
 d2ieMsg(clear ? '已清除所有強化' : '已套用強化');
 };
-out.push(d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' }, cap > D2IE_TEMPER_MAX ? '數量型能力每強化一次 +20%（至少 +1），技能等級每次 +1 級。這件經過地獄熔爐加倍，上限是 20 次。' : '數量型能力每強化一次 +20%（至少 +1），技能等級每次 +1 級。每件最多 10 次，跟恰西擴鑽一樣。'),
+out.push(d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' }, `數量型能力每強化一次 +40%（至少 +1），技能等級每次 +1 級。這件最多 ${cap} 次（每一行 2 次、最多 10 次${d2ieHellforged(item) ? '，經過地獄熔爐加倍' : ''}），跟恰西鐵砧的上限一樣。`),
+d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' }, '用這裡改過強化的裝備，之後再放上恰西的鐵砧時，遊戲會改回鐵砧伺服器上的紀錄。'),
 d2edEl('div', { class: 'd2ed-row', style: 'margin: 6px 0' },
 d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: () => apply(false) }, '套用強化'),
 d2edEl('button', { type: 'button', onclick: () => apply(true) }, '全部清除')));
 return out;
-}
+};
 function d2ieAffixPart(item) {
 const out = [d2edEl('h4', {}, '詞綴')];
 if (item.stats) return out.concat(d2ieStatsPart(item));
-if (item.rarity !== 'magic' && item.rarity !== 'rare') {
-out.push(d2edEl('p', { class: 'd2ec-fixed' }, '普通品質的裝備沒有詞綴。'));
-return out;
-}
+if (item.rarity !== 'magic' && item.rarity !== 'rare') { out.push(d2edEl('p', { class: 'd2ec-fixed' }, '普通品質的裝備沒有詞綴。')); return out; }
 const pool = d2ieAffixPool(item.base);
-const keep = item.mods.filter(m => !D2IE_IS_AFF(m));
-const rows = item.mods.filter(D2IE_IS_AFF).map(m => ({ mod: { ...m } }));
+const keep = item.mods.filter(m => !d2ieIsAffix(m));
+const rows = item.mods.filter(d2ieIsAffix).map(m => ({ mod: { ...m } }));
 const wrap = d2edEl('div', {});
 const keepValues = () => { for (const r of rows) if (r.read) r.mod.value = r.read(); };
 const draw = () => {
@@ -869,9 +829,8 @@ wrap.append(row);
 if (!rows.length) wrap.append(d2edEl('p', { class: 'd2ec-fixed' }, '（沒有詞綴）'));
 };
 draw();
-const opts = [...pool.values()].map(p => [p.stat, d2ieModText(item, { ...p.mod, value: p.hi })]).sort((a, b) => a[1].localeCompare(b[1]));
-const pick = d2edEl('select', {}, d2edEl('option', { value: '' }, opts.length ? '選擇要加入的詞綴…' : '找不到這種底材的詞綴資料'),
-...opts.map(([v, t]) => d2edEl('option', { value: v }, t)));
+const opts = [...pool.values()].map(p => [p.stat, d2ieModText(item, { ...p.mod, value: p.hi })]).sort((a, b) => a[1].localeCompare(b[1], 'zh-Hant'));
+const pick = d2edEl('select', {}, d2edEl('option', { value: '' }, opts.length ? '選擇要加入的詞綴…' : '找不到這種底材的詞綴資料'), ...opts.map(([v, t]) => d2edEl('option', { value: v }, t)));
 const add = () => {
 const p = pool.get(pick.value);
 if (!p) return;
@@ -886,6 +845,7 @@ const affixes = rows.map(r => ({ ...r.mod, value: r.read ? r.read() : r.mod.valu
 const min = affixes.find(m => /MinDamage$|mindam$/.test(m.stat));
 if (min) for (const m of affixes) if (m.stat === min.stat.replace(/Min/, 'Max').replace(/min/, 'max') && m.value < min.value) m.value = min.value;
 const next = { ...JSON.parse(JSON.stringify(item)), mods: [...keep.map(m => ({ ...m })), ...affixes] };
+// 強化次數是照 mods 的位置記的（m3＝第 3 條）：詞綴增減後位置會變，照同一種能力搬到新位置，被移除的就拿掉
 const t = item.forge && item.forge.t;
 if (t) {
 const used = new Set(), moved = {};
@@ -896,7 +856,7 @@ const at = old ? next.mods.findIndex((m, i) => !used.has(i) && m.stat === old.st
 if (at >= 0) { used.add(at); moved['m' + at] = n; }
 }
 next.forge = { ...next.forge };
-if (Object.keys(moved).length) next.forge.t = moved; else delete next.forge;
+if (Object.keys(moved).length) next.forge.t = moved; else delete next.forge.t;
 if (!Object.keys(next.forge).length) delete next.forge;
 }
 if (!d2ieReplace(item, next)) { d2ieMsg('遊戲不接受這樣的詞綴組合，沒有套用', true); return; }
@@ -905,12 +865,13 @@ d2ieMsg('已套用詞綴');
 };
 out.push(wrap, d2edEl('label', { class: 'd2ec-row' }, pick, d2edEl('button', { type: 'button', onclick: add }, '加入')),
 d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' }, `數值上限是這種底材掉落時出現過的最大值。${limit}遊戲不接受的組合會顯示「沒有套用」，裝備不會被改。`),
-d2edEl('div', { class: 'd2ec-row', style: 'margin: 6px 0' }, d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: apply }, '套用詞綴')));
+d2edEl('div', { class: 'd2ed-row', style: 'margin: 6px 0' }, d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: apply }, '套用詞綴')));
 return out;
-}
+};
 function d2ieStatsPart(item) {
+if (item.rarity === 'crafted') return [d2edEl('p', { class: 'd2ec-fixed' }, '打造物品（工欲善其事）的能力由配方決定，改了會被遊戲判定不合規，所以不提供調整；上面的指定強化可以使用。')];
 const api = D2EC.api;
-const def = api.all && api.all.find(d => d.rarity === item.rarity && d.name === item.name);
+const def = api.all.find(d => d.rarity === item.rarity && d.name === item.name);
 let groups = null;
 const clone = JSON.parse(JSON.stringify(item));
 try { if (def) groups = d2ecGroups(def, item.base, clone); } catch (_) { groups = null; }
@@ -921,9 +882,7 @@ const stats = g.at === 'stats' ? clone.stats : clone.bonus[g.at];
 if (g.tag) out.push(d2edEl('h4', {}, g.tag));
 for (const row of g.rows) {
 const cur = stats[row.slots[0].i][row.slots[0].field];
-if (d2ecLineTexts(row.idxs.map(i => ({ ...stats[i] }))).length) {
-out.push(d2ecNumberRow(v => d2ecRowText(row, stats, v), row.lo, row.hi, Math.min(row.hi, Math.max(row.lo, Math.trunc(cur))), read => { row.read = read; }));
-}
+if (d2ecLineTexts(row.idxs.map(i => ({ ...stats[i] }))).length) out.push(d2ecNumberRow(v => d2ecRowText(row, stats, v), row.lo, row.hi, Math.min(row.hi, Math.max(row.lo, Math.trunc(cur))), read => { row.read = read; }));
 }
 for (const line of d2ecLineTexts(g.fixed.map(s => ({ ...s })))) out.push(d2edEl('p', { class: 'd2ec-fixed' }, line));
 }
@@ -938,42 +897,21 @@ d2ieSelect(item);
 d2ieMsg('已套用詞綴');
 };
 out.push(d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' }, '每一行可以在這件裝備的能力範圍內調整。'),
-d2edEl('div', { class: 'd2ec-row', style: 'margin: 6px 0' }, d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: apply }, '套用詞綴')));
+d2edEl('div', { class: 'd2ed-row', style: 'margin: 6px 0' }, d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: apply }, '套用詞綴')));
 return out;
-}
-function d2edForgeSection() {
-const on = d2forgeSureOn();
-const toggle = () => {
-try { localStorage.setItem(D2FORGE_KEY, on ? '0' : '1'); } catch (e) { alert('無法儲存設定：' + e); return; }
-d2edRender();
-d2edToast(on ? '鐵砧必定成功已關閉' : '鐵砧必定成功已開啟');
 };
-const game = d2ieGame();
-const ready = !!game;
-return d2edEl('section', { class: 'd2ed-sec' }, d2edEl('h3', {}, D2FORGE_SHOW ? '鐵砧與裝備修改' : '裝備修改'),
-D2FORGE_SHOW ? d2edEl('p', { class: 'd2ed-note' }, '鐵砧必定成功：淬鍊失敗時自動退回精華再試，直到成功；地獄熔爐一定是「淬鍊全部加倍」。') : null,
-D2FORGE_SHOW ? d2edEl('div', { class: 'd2ed-row' },
-d2edEl('button', { type: 'button', class: on ? '' : 'd2ed-main', onclick: toggle }, on ? '關閉鐵砧必定成功' : '開啟鐵砧必定成功'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, on ? '目前：開啟' : '目前：關閉')) : null,
-d2edEl('p', { class: 'd2ed-note' }, D2IE_AFFIX_SHOW
-? '選身上或物品欄的裝備，直接指定每一行的強化次數，或自己挑選、調整裝備上的詞綴。'
-: '選身上或物品欄的裝備，直接指定每一行能力的強化次數（跟恰西擴鑽一樣，每件最多 10 次）。'),
-d2edEl('div', { class: 'd2ed-row' },
-d2edEl('button', { type: 'button', class: 'd2ed-main', ...(!ready && { disabled: '' }), onclick: d2ieShow }, '裝備修改'),
-ready ? null : d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, '選好英雄（進營地或遊戲中）後才能使用')));
-}
-
-const D2EC = { api: null, overlay: null, sel: null, cat: 'head', failed: false };
-const D2EC_GRID = { columns: 10, rows: 4 };
-const D2EC_FIXED_FUNCS = new Set([15, 16, 11, 19]);
-const D2EC_RARITY = { unique: '獨特', set: '套裝', runeword: '符文之語', misc: '道具', base: '底材' };
+const D2EC = { api: null, overlay: null, sel: null, cat: 'head' };;
+const D2EC_GRID = { columns: 10, rows: 4 };;
+const D2EC_FIXED_FUNCS = new Set([15, 16, 11, 19]);;
+const D2EC_RARITY = { unique: '獨特', set: '套裝', runeword: '符文之語', misc: '道具', base: '底材', crafted: '打造' };;
 const D2EC_MISC = [
 { name: 'Key of Terror', base: 'pk1', kind: 'quest', max: 50 }, { name: 'Key of Hate', base: 'pk2', kind: 'quest', max: 50 }, { name: 'Key of Destruction', base: 'pk3', kind: 'quest', max: 50 },
-{ name: "Mephisto's Brain", base: 'mbr', kind: 'quest', max: 50 }, { name: "Diablo's Horn", base: 'dhn', kind: 'quest', max: 50 }, { name: "Baal's Eye", base: 'bey', kind: 'quest', max: 50 },
+{ name: 'Mephisto\'s Brain', base: 'mbr', kind: 'quest', max: 50 }, { name: 'Diablo\'s Horn', base: 'dhn', kind: 'quest', max: 50 }, { name: 'Baal\'s Eye', base: 'bey', kind: 'quest', max: 50 },
 { name: 'Burning Essence of Terror', base: 'Burning Essence of Terror', kind: 'essence', max: 99 },
-];
-const d2ecBaseLabel = def => def.rarity === 'misc' ? (def.kind === 'essence' ? '精華' : '鑰匙／器官') : def.rarity === 'base' ? '無能力底材' : def.base;
-const D2EC_PLAIN_TYPES = ['weapon', 'shield', 'head', 'body', 'gloves', 'belt', 'boots'];
+{ name: 'Charged Essence of Hatred', base: 'Charged Essence of Hatred', kind: 'essence', max: 99 }, { name: 'Festering Essence of Destruction', base: 'Festering Essence of Destruction', kind: 'essence', max: 99 },
+];;
+const d2ecBaseLabel = def => def.rarity === 'misc' ? (def.kind === 'essence' ? '精華' : '鑰匙／器官') : def.rarity === 'base' ? '無能力底材' : def.rarity === 'crafted' ? '工欲善其事' : d2ecTr(def.base);;
+const D2EC_PLAIN_TYPES = ['weapon', 'shield', 'head', 'body', 'gloves', 'belt', 'boots'];;
 function d2ecPlainItem(base) {
 let src = null;
 for (const roll of D2EC.api.rollers || []) {
@@ -988,25 +926,162 @@ const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const type = src ? src.type : undefined;
 const mods = src ? (src.mods || []).filter(m => m.implicit && !m.auto && !m.staff).map(m => ({ ...m })) : [];
 return { id, base, type, rarity: 'normal', name: base, level: 1, mods };
-}
+};
 function d2ecMiscItem(def, count) {
 const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 if (def.kind === 'quest') return { id, base: def.base, type: 'quest', rarity: 'unique', name: def.name, level: 0, mods: [] };
 return { id, base: def.base, type: 'essence', rarity: 'normal', name: def.name, level: 85, mods: [], ...(count > 1 && { count }) };
-}
+};
 function d2ecWorldInstall() {
 if (Object.prototype.hasOwnProperty('tristram')) return;
 Object.defineProperty(Object.prototype, 'tristram', {
 configurable: true, enumerable: false,
-get() { if (this && Array.isArray(this.pickups) && typeof this.carry === 'function') D2ED.world = this; return undefined; },
+get() { if (this && Array.isArray(this.pickups) && typeof this.carry === 'function') { D2ED.world = this; d2lootWrap(this); } return undefined; },
 set(v) { Object.defineProperty(this, 'tristram', { value: v, writable: true, enumerable: true, configurable: true }); },
 });
+};
+const D2LOOT_CAP = { zhSellMagic: 1, zhSellRare: 2 };;
+const D2LOOT_LABEL = { zhSellMagic: 'SELL MAGIC AND BELOW', zhSellRare: 'SELL RARE AND BELOW' };;
+const D2LOOT_GEAR = new Set(['weapon', 'shield', 'quiver', 'head', 'body', 'gloves', 'belt', 'boots', 'ring', 'amulet', 'charm', 'jewel']);;
+const D2LOOT_KEY = 'd2zh:lootExt';;
+const D2LOOT = { ready: false, forClass: null, mode: 'sc', mirror: { sc: {}, hc: {} }, done: {}, live: {}, pending: null };;
+const d2lootIsExt = (rule, v) => D2LOOT_CAP[v] !== undefined || (rule === 'codex' && v === 'keep');;
+const d2lootIsSave = o => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, 'inventoryByClass') && Object.prototype.hasOwnProperty.call(o, 'gold');;
+const d2lootModeOf = save => save && save.mode === 'hc' ? 'hc' : 'sc';;
+function d2lootExtRows(filter) {
+const out = {};
+if (filter && typeof filter === 'object') for (const [rule, v] of Object.entries(filter)) if (d2lootIsExt(rule, v)) out[rule] = v;
+return out;
+};
+function d2lootSaveMirror() {
+try { localStorage.setItem(D2LOOT_KEY, JSON.stringify(D2LOOT.mirror)); } catch (_) { /* 存不了：只是重開後要重選 */ }
+};
+function d2lootRestore(filter, mode) {
+for (const [rule, v] of Object.entries(D2LOOT.mirror[mode] || {})) if (filter[rule] === undefined) filter[rule] = v;
+D2LOOT.done[mode] = true;
+D2LOOT.live[mode] = filter;
+};
+function d2lootSync(mode, filter) {
+const rows = d2lootExtRows(filter);
+if (JSON.stringify(rows) !== JSON.stringify(D2LOOT.mirror[mode] || {})) { D2LOOT.mirror[mode] = rows; d2lootSaveMirror(); }
+};
+function d2lootValue(filter, rule) {
+const v = filter && filter[rule];
+return v !== undefined ? v : rule === 'charm' || rule === 'jewel' ? 'keep' : 'pick';
+};
+function d2lootDecide(world, item, r) {
+if (d2lootIsExt('codex', r)) r = 'pick';   // 已收藏／符文之語／法典那幾行，遊戲會把新值原樣傳回來：它們都比稀有高，等於拿起
+if (r !== 'pick' || !item || item.type === 'essence' || !D2LOOT_GEAR.has(item.type)) return r;
+const rank = { normal: 0, magic: 1, rare: 2 }[item.rarity];
+if (rank === undefined) return r;
+const filter = D2LOOT.live[D2LOOT.mode] !== undefined ? D2LOOT.live[D2LOOT.mode] : D2LOOT.mirror[D2LOOT.mode];
+const rows = rank > 0 ? [item.rarity, item.type] : [item.type];
+let forClass = true;
+const cls = world && world.player && world.player.cls;
+if (D2LOOT.forClass && cls) { try { forClass = !!D2LOOT.forClass(item, cls); } catch (_) { /* 判斷不了就當本職業 */ } }
+if (!forClass) rows.push('other');
+const vals = rows.map(row => d2lootValue(filter, row));
+if (vals.includes('keep')) return r;
+return vals.some(v => D2LOOT_CAP[v] !== undefined && rank <= D2LOOT_CAP[v]) ? 'sell' : r;
+};
+function d2lootWrap(world) {
+if (!world || typeof world.loot !== 'function' || world.loot.__d2zhLoot) return;
+const orig = world.loot;
+const wrapped = function (item) {
+const r = orig.apply(this, arguments);
+if (!D2LOOT.ready) return r;
+try { return d2lootDecide(world, item, r); } catch (_) { return r; }
+};
+wrapped.__d2zhLoot = true;
+world.loot = wrapped;
+};
+function d2lootInstall() {
+try { const m = JSON.parse(localStorage.getItem(D2LOOT_KEY) || 'null'); if (m && typeof m === 'object') D2LOOT.mirror = { sc: m.sc || {}, hc: m.hc || {} }; } catch (_) { /* 沒有就從空的開始 */ }
+try { D2LOOT.mode = localStorage.getItem('d2-survivors/mode/v1') === 'hardcore' ? 'hc' : 'sc'; } catch (_) { /* 預設一般模式 */ }
+// 存檔沒有 lootFilter（全部預設）時遊戲讀到的是這裡：要補新值就幫它建一個；遊戲寫入時照一般欄位寫在物件自己身上
+if (!Object.prototype.hasOwnProperty('lootFilter')) {
+Object.defineProperty(Object.prototype, 'lootFilter', {
+configurable: true, enumerable: false,
+get() {
+if (!D2LOOT.ready || !d2lootIsSave(this)) return undefined;
+const mode = d2lootModeOf(this);
+if (D2LOOT.done[mode] || mode !== D2LOOT.mode || !Object.keys(D2LOOT.mirror[mode] || {}).length) return undefined;
+const filter = {};
+Object.defineProperty(this, 'lootFilter', { value: filter, writable: true, enumerable: true, configurable: true });
+d2lootRestore(filter, mode);
+return filter;
+},
+set(v) { Object.defineProperty(this, 'lootFilter', { value: v, writable: true, enumerable: true, configurable: true }); },
+});
 }
+// 遊戲寫檔：先 JSON.stringify({...存檔, seal: undefined})，接著寫進 localStorage。讀檔驗證封印也會 stringify 同樣的東西但不寫入，
+// 所以 stringify 時只記下來，等真的寫入存檔才處理（驗證時改內容會讓封印對不上）。這裡不能讀 v.lootFilter（會觸發上面的 getter）。
+const rawStringify = JSON.stringify;
+JSON.stringify = function (v) {
+if (v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, 'seal') && v.seal === undefined && d2lootIsSave(v)) {
+D2LOOT.pending = { mode: d2lootModeOf(v), filter: Object.prototype.hasOwnProperty.call(v, 'lootFilter') ? v.lootFilter : null };
+}
+return rawStringify.apply(this, arguments);
+};
+const rawSet = Storage.prototype.setItem;
+Storage.prototype.setItem = function (key, value) {
+const p = D2LOOT.pending;
+if (p && this === window.localStorage && /^d2-survivors\/(save|hc)\/v1$/.test(key)) {
+D2LOOT.pending = null;
+if (D2LOOT.ready) {
+D2LOOT.mode = p.mode;
+const filter = p.filter && typeof p.filter === 'object' ? p.filter : null;
+if (!D2LOOT.done[p.mode]) {
+if (filter) d2lootRestore(filter, p.mode);   // 寫完後補進記憶體裡的設定，遊戲下次寫檔就會存進去
+else if (!Object.keys(D2LOOT.mirror[p.mode] || {}).length) D2LOOT.done[p.mode] = true;
+} else {
+D2LOOT.live[p.mode] = filter;
+d2lootSync(p.mode, filter);
+}
+}
+}
+return rawSet.apply(this, arguments);
+};
+d2lootSetup().catch(() => { /* 認不出遊戲程式：維持遊戲原本的選項 */ });
+};
+async function d2lootSetup() {
+const urls = [...new Set([...performance.getEntriesByType('resource').map(e => e.name), ...[...document.querySelectorAll('script[src]')].map(e => e.src), ...[...document.querySelectorAll('link[rel=modulepreload]')].map(e => e.href)])].filter(n => /\/assets\/[^/]+\.js(\?|$)/.test(n) && !/\/ko-/.test(n));
+const mods = await Promise.all(urls.map(url => Promise.race([import(url), new Promise((_, no) => setTimeout(no, 3000))]).catch(() => null)));
+let cycle = null, labels = null;
+for (const m of mods) for (const v of m ? Object.values(m) : []) {
+if (typeof v === 'function') {
+const s = Function.prototype.toString.call(v);
+if (/\.indexOf\(\w+\(e,t\)\)\+n\+(\w+)\.length\)%\1\.length\]/.test(s)) cycle = v;
+// 「是不是本職業的裝備」：底材表查得到、職業能用、物品上的職業技能都屬於這個職業
+else if (/^function \w+\(e,t\)\{let n=\w+\.get\(e\.base\);return!!n&&\w+\(t,n\)&&\w+\(e\)\.every\(e=>e===t\)\}$/.test(s)) D2LOOT.forClass = v;
+} else if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.pick === 'string' && typeof v.keep === 'string' && typeof v.hidesell === 'string') labels = v;
+}
+if (!cycle || !labels) throw new Error('loot filter not found');
+const grab = rule => {
+const seen = [], rawIndexOf = Array.prototype.indexOf;
+Array.prototype.indexOf = function () { if (rawIndexOf.call(this, 'hidesell') >= 0) seen.push(this); return rawIndexOf.apply(this, arguments); };
+try { cycle({}, rule, 1); } finally { Array.prototype.indexOf = rawIndexOf; }
+return seen[0];
+};
+const common = grab('magic'), codex = grab('codex');
+if (!common || !codex || common === codex || Object.isFrozen(common) || Object.isFrozen(codex)) throw new Error('loot filter lists not found');
+for (const v of Object.keys(D2LOOT_CAP)) { if (!common.includes(v)) common.push(v); if (!codex.includes(v)) codex.push(v); }
+if (!codex.includes('keep')) codex.splice(1, 0, 'keep');
+Object.assign(labels, D2LOOT_LABEL);
+D2LOOT.ready = true;
+if (D2ED.world) d2lootWrap(D2ED.world);
+};
+function d2ecTr(s) {
+try { return (window.D2I18N && window.D2I18N.translate(s)) || s; } catch (_) { return s; }
+};
 async function d2ecLoad() {
 if (D2EC.api && D2EC.api.ready) return D2EC.api;
+// 電腦版（app://）的 performance 可能沒有資源紀錄，所以也看頁面上的 script 和 modulepreload
 const urls = [...new Set([...performance.getEntriesByType('resource').map(e => e.name), ...[...document.querySelectorAll('script[src]')].map(e => e.src), ...[...document.querySelectorAll('link[rel=modulepreload]')].map(e => e.href)])].filter(n => /\/assets\/[^/]+\.js(\?|$)/.test(n) && !/\/ko-/.test(n));
 const exportsAll = [];
-const mods = await Promise.all(urls.map(url => Promise.race([import(url), new Promise((_, no) => setTimeout(no, 3000))]).catch(() => null)));
+// 遊戲入口檔（20261103 起）有頂層 await，遊戲開著時 import 永遠不會完成：每個檔最多等 3 秒，同時載入
+const mods = await Promise.all(urls.map(url => Promise.race([import(url), new Promise((_, no) => setTimeout(no, 3000))])
+.catch(() => null)));   // 這個檔案不能載入就跳過
 for (const m of mods) if (m) exportsAll.push(...Object.values(m));
 const fns = exportsAll.filter(v => typeof v === 'function').map(f => [f, Function.prototype.toString.call(f)]);
 const find = test => (fns.find(([f, src]) => test(src, f)) || [])[0];
@@ -1018,19 +1093,29 @@ runewordStats: find((s, f) => f.length === 4 && /\.runewords\?\.\[/.test(s) && /
 size: find(s => /\.size\?\?\[1,1\]/.test(s)),
 baseInfo: find(s => /itype:\w+\.itype/.test(s) && s.includes('bothHands')),
 isType: find((s, f) => f.length === 2 && s.includes('.equiv')),
-anvilLines: find(s => s.includes('hellforge:{open:')),
-makers: fns.filter(([f, s]) => f.length === 3 && /\.roll=\[\d,/.test(s)).map(([f]) => f),
+// 20261211.1 起 hellforge 改成 (()=>{…})() 的寫法，新舊兩種都認
+anvilLines: find(s => s.includes('hellforge:{open:') || (s.includes('hellforge:(()=>') && s.includes('temper:{open:'))),   // 鐵砧畫面的行列表（裝備修改的指定強化用，找不到不影響裝備創造）
+makers: fns.filter(([f, s]) => f.length === 3 && /\.roll=\[\d,/.test(s)).map(([f]) => f),   // 20261103 起 roll 版本從 1 變 2
 cats: exportsAll.find(v => Array.isArray(v) && v[0] && Array.isArray(v[0].uniques) && v[0].label),
 make: {},
+// 工欲善其事（打造）：依配方產生物品、底材的能力表、職業可打造的底材。後兩個要靠新版主程序補匯出（ecExports 6），找不到就沒有「打造」分頁
+craftMake: find((s, f) => f.length === 5 && s.includes('rarity:`crafted`') && s.includes('craft:{lines:')),
+craftLines: find((s, f) => f.length === 2 && /return\[\];let \w[\w$]*=[\w$]+\([\w$]+,[\w$]+\)\.map\([\w$]+\)\.filter\(/.test(s) && s.includes('`sockets`')),
+// 20261203.1 起不再排除箭袋（另外加 Arrows／Bolts）
+craftBases: find((s, f) => f.length === 1 && s.includes('return[...new Set([...') && /\.map\([\w$]+=>[\w$]+\[1\]\)\.filter\(/.test(s)),
+// 掉落產生器（物品表、等級、…）：用來收集底材可能出現的隨機職業技能（staff）和底材自帶屬性（auto）。找不到就不提供這兩個選項
 rollers: fns.filter(([f, s]) => f.length === 4 && (/\?`rare`:`magic`/.test(s) || /\.get\(\w+\.base\),`rare`,/.test(s))).map(([f]) => f),
 };
 const runewords = exportsAll.find(v => Array.isArray(v) && v[0] && Array.isArray(v[0].runes) && Array.isArray(v[0].types));
 const bestBase = find((s, f) => f.length === 1 && /Math\.max\(\w+\.lvl,41\)/.test(s));
 if (!api.tables || !api.normalize || !api.lines || !api.runewordStats || !api.size || !api.baseInfo || !api.isType || !api.cats || !runewords || !bestBase || !api.tables()) return null;
-api.cats = api.cats.map(c => ({ ...c, uniques: c.uniques.map(d => ({ ...d })) }));
+// 分類表是遊戲倉庫在用的物件，複製一份再加欄位
+api.cats = api.cats.map(c => ({ ...c, uniques: c.uniques.filter(d => !d.quest).map(d => ({ ...d })) }));   // 20261130 起分類表多了任務物品（英雄旗幟），不是裝備，沒有能力表
+// 三把鑰匙、三個器官、燃燒的恐懼精華放在「護符」分頁最後（遊戲倉庫沒有這幾樣）
 const misc = D2EC_MISC.map(m => ({ ...m, rarity: 'misc', lvl: 0 }));
 const charmCat = api.cats.find(c => c.id === 'charm');
 if (charmCat) charmCat.uniques.push(...misc); else api.cats.push({ id: 'misc', label: 'Charms', uniques: misc });
+// 「底材」分頁：沒有任何能力的普通裝備，給玩家自己打洞或拿去做符文之語（放在護符分頁後面）
 const tbl = api.tables();
 const typeOf = {};
 for (const d of api.cats.flatMap(c => c.uniques)) {
@@ -1043,15 +1128,24 @@ const info = api.baseInfo({ base: name });
 return info && D2EC_PLAIN_TYPES.includes(typeOf[info.itype]);
 }).map(name => ({ name, base: name, rarity: 'base', type: typeOf[api.baseInfo({ base: name }).itype], lvl: 0 }));
 if (plain.length) api.cats.splice(charmCat ? api.cats.indexOf(charmCat) + 1 : api.cats.length, 0, { id: 'bases', label: '底材', uniques: plain });
+if (api.craftMake && api.craftLines && api.craftBases) {
+const by = new Map();
+for (const cls of D2EC_CRAFT_CLS) { try { for (const base of api.craftBases(cls)) { if (!by.has(base)) by.set(base, []); by.get(base).push(cls); } } catch (_) { /* 這個職業沒有就跳過 */ } }
+// 箭矢／彈矢（20261203.1 起可打造）不在 bases 表，用 baseInfo 認
+const list = [...by].filter(([base]) => tbl.bases[base] || api.baseInfo({ base })).map(([base, classes]) => ({ name: base, base, rarity: 'crafted', classes, lvl: 0 }));
+list.sort((a, b) => D2EC_CRAFT_JEWEL.includes(b.base) - D2EC_CRAFT_JEWEL.includes(a.base));   // 戒指、護身符排最前面
+if (list.length) { const at = api.cats.findIndex(c => c.id === 'bases'); api.cats.splice(at >= 0 ? at + 1 : api.cats.length, 0, { id: 'crafted', label: '打造', uniques: list }); }
+}
 api.all = api.cats.flatMap(c => c.uniques);
 for (const rarity of ['unique', 'set']) {
 const def = api.all.find(d => d.rarity === rarity);
 api.make[rarity] = api.makers.find(f => { try { return f(def, def.lvl, 99).rarity === rarity; } catch (_) { return false; } });
 if (!api.make[rarity]) return null;
 }
+// 符文之語可以做在很多底材上：遊戲沒有匯出底材表，用 itype 認類型，從獨特和套裝的底材查裝備欄位
 api.typeOfItype = {};
 for (const d of api.all) {
-if (d.rarity === 'runeword' || d.rarity === 'misc') continue;
+if (d.rarity === 'runeword' || d.rarity === 'misc' || d.rarity === 'crafted') continue;
 const info = api.baseInfo({ base: d.base });
 if (info) api.typeOfItype[info.itype] = d.type;
 }
@@ -1060,16 +1154,17 @@ if (d.rarity !== 'runeword') continue;
 const row = runewords.find(x => x.name === d.name);
 d.types = row ? row.types : [];
 d.excluded = row && row.excluded;
+// 分類表在表格載入前就建好，符文之語的預設底材不可靠，這裡重新問一次
 d.base = bestBase(d.name) || d2ecRunewordBases(d)[0] || d.base;
 d.type = api.typeOfItype[(api.baseInfo({ base: d.base }) || {}).itype] || d.type;
 }
 for (const d of api.all) {
-d.zh = d.name;
-d.hay = [d.name, d.base, d.set || '', D2EC_RARITY[d.rarity], ...(d.runes || [])].join(' ').toLowerCase();
+d.zh = d2ecTr(d.name);
+d.hay = [d.name, d.zh, d.base, d2ecTr(d.base), d.set || '', d.set ? d2ecTr(d.set) : '', D2EC_RARITY[d.rarity], ...(d.runes || [])].join(' ').toLowerCase();
 }
 api.ready = true;
 return api;
-}
+};
 function d2ecRunewordBases(def) {
 const { api } = D2EC;
 const t = api.tables();
@@ -1081,8 +1176,8 @@ if (!sockets || sockets[sockets.length - 1] < def.runes.length) return false;
 return def.types.some(x => api.isType(info.itype, x)) && !(def.excluded || []).some(x => api.isType(info.itype, x));
 });
 return list.includes(def.base) ? list : [def.base, ...list];
-}
-const D2EC_BASEMODS = new Map();
+};
+const D2EC_BASEMODS = new Map();;
 function d2ecBaseMods(base) {
 if (D2EC_BASEMODS.has(base)) return D2EC_BASEMODS.get(base);
 const staff = new Map(), auto = new Map();
@@ -1090,11 +1185,14 @@ for (const roll of D2EC.api.rollers || []) {
 for (let n = 0; n < 700; n++) {
 let item;
 try { item = roll({ base }, 1 + (n % 99), 99, undefined); } catch (_) { break; }
-const mods = (item && item.mods) || [];
+if (!item || (item.rarity !== 'magic' && item.rarity !== 'rare')) continue;   // 20261120.1 起可能直接做成獨特
+const mods = item.mods || [];
 for (const m of mods) if (m.staff && typeof m.stat === 'string') staff.set(m.stat, Math.max(staff.get(m.stat) || 0, m.value));
 const row = mods.filter(m => m.auto && typeof m.stat === 'string');
 if (!row.length) continue;
 const key = row.map(m => m.stat).join('|');
+// 同一組裡各項的範圍可能不同（例如攻擊準確率和增強傷害），各自記錄；same：這一組每次都同一個數值（例如所有抗性）
+// mods 留完整的一份當樣板（毒素傷害還有 length 欄位，少了遊戲不收）
 const r = auto.get(key) || { stats: row.map(m => m.stat), mods: row.map(m => ({ ...m })), lo: row.map(() => Infinity), hi: row.map(() => -Infinity), same: true };
 row.forEach((m, k) => { r.lo[k] = Math.min(r.lo[k], m.value); r.hi[k] = Math.max(r.hi[k], m.value); });
 if (row.some(m => m.value !== row[0].value)) r.same = false;
@@ -1104,12 +1202,12 @@ auto.set(key, r);
 const out = { staff: [...staff.keys()].sort(), auto: [...auto.values()] };
 D2EC_BASEMODS.set(base, out);
 return out;
-}
+};
 function d2ecBaseItem(def, base) {
 const { api } = D2EC;
 if (def.rarity !== 'runeword') {
 const item = api.make[def.rarity](def, def.lvl, 99);
-delete item.roll;
+delete item.roll;   // 有 roll 的物品讀檔時會照種子重骰
 return item;
 }
 const type = api.typeOfItype[(api.baseInfo({ base }) || {}).itype] || def.type;
@@ -1119,7 +1217,7 @@ const item = { id: Math.random().toString(36).slice(2, 10) + Date.now().toString
 const range = api.tables().bases[base].defense;
 if (range) item.defense = item.stats.some(s => s.stat === 'item_armor_percent') ? range[1] + 1 : range[1];
 return item;
-}
+};
 function d2ecGroups(def, base, item) {
 const t = D2EC.api.tables();
 const groups = [];
@@ -1127,16 +1225,25 @@ const walk = (tag, rows, stats, at) => {
 const g = { tag, at, rows: [], fixed: [] };
 let i = 0;
 for (const row of rows) {
-const lo = row.min, hi = Math.max(row.min, row.max);
+const lo = row.min;
+// 遊戲 20261217.1 起：有 D2R 遊戲檔（tables().d2r）時，func 36 的 0～6 職業也能骰到 7＝術士（地獄火炬 +3 術士技能）
+const hi = Math.max(row.min, row.max === 6 && t.d2r && row.stats.some(s => s.func === 36) ? 7 : row.max);
 const idxs = [], slots = [];
 for (const { stat, func } of row.stats) {
 if (!stats[i] || stats[i].stat !== stat) throw new Error('物品表和物品對不起來：' + stat);
 idxs.push(i);
+// func 12：骰的是技能編號；func 36（例如地獄火炬的隨機職業技能）：骰的是職業 0～6，技能等級是固定的 val。兩種都寫進 param
 if (!D2EC_FIXED_FUNCS.has(func) && !(func === 17 && row.par)) slots.push({ i, field: func === 12 || func === 36 ? 'param' : 'value' });
 i++;
 }
 if (hi > lo && slots.length) g.rows.push({ lo, hi, idxs, slots, def: Math.trunc((lo + hi) / 2) });
 else g.fixed.push(...idxs.map(k => stats[k]));
+}
+// 遊戲 20261219.1 起：有 D2R 遊戲檔時，遊戲會在物品表之外多給幽魂步「+1 術士技能樹」（param 21～23 三系隨機），接在最後面
+for (; tag === '' && def.rarity === 'unique' && i < stats.length; i++) {
+const s = stats[i];
+if (s.stat === 'item_addskill_tab' && s.param >= 21 && s.param <= 23) g.rows.push({ lo: 21, hi: 23, idxs: [i], slots: [{ i, field: 'param' }], def: s.param });
+else g.fixed.push(s);
 }
 groups.push(g);
 };
@@ -1150,29 +1257,29 @@ const slot = item.type === 'weapon' ? 'weapon' : item.type === 'shield' ? 'shiel
 walk('', [...t.runewords[def.name].props, ...def.runes.flatMap(r => (t.runes[r] || {})[slot] || [])], item.stats, 'stats');
 }
 return groups;
-}
+};
 function d2ecLineTexts(stats) {
 const level = (D2ED.player && D2ED.player.level) || 1;
 let lines = [];
-try { lines = D2EC.api.lines(stats, level) || []; } catch (_) {}
-return lines.map(x => x.text);
-}
+try { lines = D2EC.api.lines(stats, level) || []; } catch (_) { /* 顯示不出來就用下面的欄位名稱 */ }
+return lines.map(x => d2ecTr(x.text));
+};
 function d2ecRowText(row, stats, v) {
 const part = row.idxs.map(i => ({ ...stats[i] }));
 for (const s of row.slots) part[row.idxs.indexOf(s.i)][s.field] = v;
 return d2ecLineTexts(part).join('、');
-}
+};
 function d2ecIconUrl(rarity, name, base) {
 const art = D2ED.world && D2ED.world.art && D2ED.world.art.items;
 if (!art) return '';
 const one = x => (Array.isArray(x) ? x[0] : x);
 const icon = (rarity === 'unique' && one((art.uniqueIcons || {})[name])) || (rarity === 'set' && one((art.setIcons || {})[name])) || one((art.icons || {})[base]);
 return (icon && icon.url) || '';
-}
+};
 function d2ecIcon(rarity, name, base) {
 const url = d2ecIconUrl(rarity, name, base);
 return url ? d2edEl('img', { src: url, alt: '', draggable: 'false' }) : null;
-}
+};
 function d2ecNotice(msg) {
 const box = D2EC.overlay;
 if (!box) return;
@@ -1181,7 +1288,7 @@ modal.append(d2edEl('div', { class: 'd2ec-modal-box', role: 'alertdialog' },
 d2edEl('p', {}, msg),
 d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: () => modal.remove() }, '確定')));
 box.append(modal);
-}
+};
 function d2ecInventory() {
 const box = D2EC.overlay && D2EC.overlay.querySelector('.d2ec-inv');
 if (!box) return;
@@ -1195,7 +1302,7 @@ for (const item of items) {
 if (!item.at) continue;
 const [w, h] = size(item);
 used += w * h;
-const name = item.name;
+const name = d2ecTr(item.name);
 const show = () => { info.textContent = name; };
 const cell = d2edEl('div', { class: 'd2ec-item d2ec-r-' + item.rarity, title: name, style: `grid-column:${item.at.x + 1}/span ${w};grid-row:${item.at.y + 1}/span ${h}`, onmouseenter: show, onclick: show },
 d2ecIcon(item.rarity, item.name, item.base));
@@ -1203,16 +1310,30 @@ if (!cell.firstChild) cell.textContent = name;
 grid.append(cell);
 }
 const total = D2EC_GRID.columns * D2EC_GRID.rows;
-box.replaceChildren(d2edEl('div', { class: 'd2ec-invhead' }, d2edEl('b', {}, `${cls ? cls[0].toUpperCase() + cls.slice(1) : ''} 物品欄`), d2edEl('span', {}, `已用 ${used} / ${total} 格`), info), grid);
-}
+box.replaceChildren(d2edEl('div', { class: 'd2ec-invhead' }, d2edEl('b', {}, `${d2ecTr(cls ? cls[0].toUpperCase() + cls.slice(1) : '')} 物品欄`), d2edEl('span', {}, `已用 ${used} / ${total} 格`), info), grid);
+};
 function d2ecCreate() {
 const sel = D2EC.sel;
 if (!sel) return;
 const world = D2ED.world;
 if (!world || typeof world.carry !== 'function') { d2ecNotice('還沒抓到遊戲世界，請進入地圖後再試一次。'); return; }
+if (sel.craft) {
+const item = sel.make();
+if (!item) { d2ecNotice('遊戲不接受這樣的能力組合，沒有建立。'); return; }
+if (!sel.rows.length) { d2ecNotice('請先加入至少一條能力。'); return; }
+const ready = D2EC.api.normalize(JSON.parse(JSON.stringify(item)));
+if (!ready || !ready.craft) { d2ecNotice('遊戲不接受這件打造裝備的資料，沒有建立。'); return; }
+if (!world.carry(ready)) { d2ecNotice('物品欄已滿，請整理背包。'); return; }
+d2ecInventory();
+const msg = D2EC.overlay.querySelector('.d2ec-msg');
+msg.textContent = `已放入物品欄：${d2ecTr(ready.name)}`;
+clearTimeout(msg._h);
+msg._h = setTimeout(() => { msg.textContent = ''; }, 3000);
+return;
+}
 if (sel.plain) {
 const item = d2ecPlainItem(sel.base);
-if (!item.type) item.type = sel.def.type;
+if (!item.type) item.type = sel.def.type;   // 沒有掉落產生器（舊版電腦版主程序）時用分類表的部位
 if (sel.defense) item.defense = sel.defense.read(); else if (sel.fixedDefense !== undefined) item.defense = sel.fixedDefense;
 if (sel.sockets) { const n = sel.sockets(); if (n > 0) item.sockets = n; }
 const ready = item.type ? D2EC.api.normalize(JSON.parse(JSON.stringify(item))) : null;
@@ -1220,7 +1341,7 @@ if (!ready) { d2ecNotice('遊戲不接受這件底材的資料，沒有建立。
 if (!world.carry(ready)) { d2ecNotice('物品欄已滿，請整理背包。'); return; }
 d2ecInventory();
 const msg = D2EC.overlay.querySelector('.d2ec-msg');
-msg.textContent = `已放入物品欄：${sel.base}${ready.sockets ? `（${ready.sockets} 洞）` : ''}`;
+msg.textContent = `已放入物品欄：${d2ecTr(sel.base)}${ready.sockets ? `（${ready.sockets} 洞）` : ''}`;
 clearTimeout(msg._h);
 msg._h = setTimeout(() => { msg.textContent = ''; }, 3000);
 return;
@@ -1238,7 +1359,7 @@ done++;
 if (!done) return;
 d2ecInventory();
 const msg = D2EC.overlay.querySelector('.d2ec-msg');
-msg.textContent = `已放入物品欄：${sel.def.name} ×${sel.def.kind === 'quest' ? done : count}`;
+msg.textContent = `已放入物品欄：${sel.def.zh} ×${sel.def.kind === 'quest' ? done : count}`;
 clearTimeout(msg._h);
 msg._h = setTimeout(() => { msg.textContent = ''; }, 3000);
 return;
@@ -1249,7 +1370,7 @@ const stats = g.at === 'stats' ? item.stats : item.bonus[g.at];
 for (const row of g.rows) if (row.read) for (const s of row.slots) stats[s.i][s.field] = row.read();
 }
 if (sel.defense) item.defense = sel.defense.read();
-if (sel.ethereal && sel.ethereal()) {
+if (sel.ethereal && sel.ethereal()) {   // 跟遊戲做無形符文之語一樣：防禦 ×1.5 取整數，武器傷害由遊戲照 ethereal 自己算
 item.ethereal = true;
 if (item.defense !== undefined) item.defense = Math.floor(item.defense * 3 / 2);
 }
@@ -1263,10 +1384,10 @@ if (!ready) { d2ecNotice('遊戲不接受這件裝備的資料，沒有建立。
 if (!world.carry(ready)) { d2ecNotice('物品欄已滿，請整理背包。'); return; }
 d2ecInventory();
 const msg = D2EC.overlay.querySelector('.d2ec-msg');
-msg.textContent = `已放入物品欄：${sel.def.name}`;
+msg.textContent = `已放入物品欄：${sel.def.zh}`;
 clearTimeout(msg._h);
 msg._h = setTimeout(() => { msg.textContent = ''; }, 3000);
-}
+};
 function d2ecNumberRow(label, lo, hi, def, onValue) {
 const text = d2edEl('span', { class: 'd2ec-label' }, label(def));
 const input = d2edEl('input', { type: 'number', min: String(lo), max: String(hi), step: '1', value: String(def) });
@@ -1278,7 +1399,17 @@ input.addEventListener('input', () => { text.textContent = label(read()); });
 input.addEventListener('change', () => { input.value = String(read()); text.textContent = label(read()); });
 onValue(read);
 return d2edEl('label', { class: 'd2ec-row' }, text, d2edEl('span', { class: 'd2ec-range' }, `${lo} ～ ${hi}`), input);
-}
+};
+const D2EC_MOD_ZH = { life: '生命', mana: '法力', fireResist: '火焰抗性', coldResist: '冰寒抗性', lightningResist: '閃電抗性', poisonResist: '毒素抗性', attackRatingPoints: '攻擊準確率', enhancedDamage: '增強傷害 %', poisonMinDamage: '最小毒素傷害', poisonMaxDamage: '最大毒素傷害' };;
+const D2EC_CLASSES = ['Amazon', 'Sorceress', 'Necromancer', 'Paladin', 'Barbarian', 'Druid', 'Assassin'];;
+function d2ecModName(stat) {
+if (D2EC_MOD_ZH[stat]) return D2EC_MOD_ZH[stat];
+let m = /^skilltab(\d+)$/.exec(stat);
+if (m) { const n = Number(m[1]); return `${d2ecTr(D2EC_CLASSES[Math.floor(n / 3)] || '')}技能（第 ${n % 3 + 1} 類）`; }
+m = /^skill:(\w+)$/.exec(stat);
+if (m) return d2ecTr(m[1].replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, c => c.toUpperCase())).replace(/（[^）]*）$/, '');   // 拿掉技能名稱後的元素標記
+return d2ecTr(stat);
+};
 function d2ecExtras(def, base, item, sel) {
 const out = [];
 const row = D2EC.api.tables().bases[base] || {};
@@ -1291,9 +1422,10 @@ out.push(d2edEl('label', { class: 'd2ec-row' }, d2edEl('span', { class: 'd2ec-la
 const bm = d2ecBaseMods(base);
 if (bm.staff.length) {
 out.push(d2edEl('h4', {}, '底材隨機職業技能（最多 3 個）'));
+const opts = bm.staff.map(s => [s, d2ecModName(s)]).sort((a, b) => a[1].localeCompare(b[1], 'zh-Hant'));
 sel.staff = [];
 for (let k = 0; k < 3; k++) {
-const pick = d2edEl('select', {}, d2edEl('option', { value: '' }, '（無）'), ...bm.staff.map(v => d2edEl('option', { value: v }, v)));
+const pick = d2edEl('select', {}, d2edEl('option', { value: '' }, '（無）'), ...opts.map(([v, t]) => d2edEl('option', { value: v }, t)));
 const lv = d2edEl('input', { type: 'number', min: '1', max: '3', step: '1', value: '3' });
 lv.addEventListener('change', () => { lv.value = String(Math.min(3, Math.max(1, Math.trunc(Number(lv.value)) || 1))); });
 sel.staff.push(() => pick.value ? { stat: pick.value, value: Math.min(3, Math.max(1, Math.trunc(Number(lv.value)) || 1)), staff: true } : null);
@@ -1303,7 +1435,7 @@ out.push(d2edEl('label', { class: 'd2ec-row' }, pick, d2edEl('span', { class: 'd
 if (bm.auto.length) {
 out.push(d2edEl('h4', {}, '底材自帶屬性'));
 const vals = d2edEl('div', {});
-const pick = d2edEl('select', {}, d2edEl('option', { value: '' }, '（無）'), ...bm.auto.map((r, k) => d2edEl('option', { value: String(k) }, r.stats.join('、'))));
+const pick = d2edEl('select', {}, d2edEl('option', { value: '' }, '（無）'), ...bm.auto.map((r, k) => d2edEl('option', { value: String(k) }, r.stats.map(d2ecModName).join('、'))));
 const build = () => {
 const r = bm.auto[pick.value];
 vals.replaceChildren();
@@ -1312,8 +1444,8 @@ if (!r) return;
 const reads = [];
 if (r.same) {
 const lo = Math.min(...r.lo), hi = Math.max(...r.hi);
-vals.append(d2ecNumberRow(v => `${r.stats.join('、')} ${v}`, lo, hi, hi, read => { for (const _ of r.stats) reads.push(read); }));
-} else r.stats.forEach((s, k) => vals.append(d2ecNumberRow(v => `${s} ${v}`, r.lo[k], r.hi[k], r.hi[k], read => reads.push(read))));
+vals.append(d2ecNumberRow(v => `${r.stats.map(d2ecModName).join('、')} ${v}`, lo, hi, hi, read => { for (const _ of r.stats) reads.push(read); }));
+} else r.stats.forEach((s, k) => vals.append(d2ecNumberRow(v => `${d2ecModName(s)} ${v}`, r.lo[k], r.hi[k], r.hi[k], read => reads.push(read))));
 sel.auto = () => {
 const mods = r.mods.map((m, k) => ({ ...m, value: reads[k](), auto: true }));
 const min = mods.find(m => m.stat === 'poisonMinDamage'), max = mods.find(m => m.stat === 'poisonMaxDamage');
@@ -1329,29 +1461,138 @@ const sockets = Array.isArray(row.sockets) ? (row.sockets[2] ?? row.sockets[row.
 if (sockets > 0 && !item.stats.some(s => s.stat === 'item_numsockets')) out.push(d2ecNumberRow(v => v ? `洞數 ${v}` : '洞數 0（不打洞）', 0, sockets, 0, read => { sel.sockets = read; }));
 }
 return out;
+};
+const D2EC_CRAFT_MAX = 6;;
+const D2EC_CRAFT_LEVEL = 905;;
+const D2EC_CRAFT_TIER = ['普通', '魔法', '稀有', '獨特'];;
+const D2EC_CRAFT_JEWEL = ['Ring', 'Amulet'];;
+const D2EC_CRAFT_CLS = ['amazon', 'assassin', 'barbarian', 'druid', 'necromancer', 'paladin', 'sorceress', 'warlock'];;
+const D2EC_CRAFT_CLS_ZH = { amazon: '亞馬遜', assassin: '刺客', barbarian: '野蠻人', druid: '德魯伊', necromancer: '死靈法師', paladin: '聖騎士', sorceress: '女巫', warlock: '術士' };;
+const d2ecCraftKeys = l => {
+const old = /^d:[^|]*$/.test(l.group || '');
+return [l.group, ...l.stats.map(s => old ? 'd:' + s.stat : `d:${s.stat}|${s.param ?? ''}`)];
+};;
+function d2ecCraftMake(sel, lines, seed) {
+const id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+try { return D2EC.api.craftMake(sel.base, sel.cls, { lines, seed: seed >>> 0 }, id, D2EC_CRAFT_LEVEL); } catch (_) { return null; }
+};
+function d2ecCraftText(sel, line, tier) {
+const it = d2ecCraftMake(sel, [[line.key, tier]], 1);
+if (!it) return null;
+if (line.kind === 'socket') return it.sockets ? `有凹槽（${it.sockets}）` : null;
+return d2ecLineTexts(it.stats.map(s => ({ ...s }))).join('、') || null;
+};
+function d2ecCraftSeed(sel) {
+let best = null;
+for (let i = 0; i < 200; i++) {
+const seed = Math.floor(Math.random() * 4294967296);
+const it = d2ecCraftMake(sel, [], seed);
+if (!it) break;
+if (!best || (it.defense || 0) > best.defense) best = { seed, defense: it.defense || 0 };
+if (it.defense === undefined) break;
 }
-function d2ecSelect(def, base = def.base) {
+return best ? best.seed : 1;
+};
+function d2ecCraftSelect(def) {
 const box = D2EC.overlay.querySelector('.d2ec-editor');
-if (def.rarity === 'base') {
+const mine = D2ED.player && D2ED.player.cls;
+const sel = D2EC.sel = { def, base: def.base, craft: true, cls: def.classes.includes(mine) ? mine : def.classes[0], rows: [] };
+for (const b of D2EC.overlay.querySelectorAll('.d2ec-result')) b.classList.toggle('on', b._def === def);
+const wrap = d2edEl('div', {}), preview = d2edEl('div', {});
+let pool = [];
+const texts = new Map();
+const text = (line, tier) => {
+const k = `${sel.cls}|${line.key}|${tier}`;
+if (!texts.has(k)) texts.set(k, d2ecCraftText(sel, line, tier));
+return texts.get(k);
+};
+const tiers = line => [0, 1, 2, 3].filter(t => text(line, t) !== null);
+const load = () => {
+try { pool = D2EC.api.craftLines(sel.base, sel.cls).map(l => ({ ...l, top: tiers(l).pop() })).filter(l => l.top !== undefined); } catch (_) { pool = []; }
+sel.rows = sel.rows.filter(r => pool.some(l => l.key === r.key));
+};
+const recipe = () => sel.rows.map(r => [r.key, r.tier]);
+sel.make = () => d2ecCraftMake(sel, recipe(), sel.seed);
+const draw = () => {
+wrap.replaceChildren();
+sel.rows.forEach((r, k) => {
+const line = pool.find(l => l.key === r.key);
+const pick = d2edEl('select', { style: 'flex: 1; min-width: 0', onchange: e => { r.tier = Number(e.target.value); draw(); } }, ...tiers(line).map(t => {
+const o = d2edEl('option', { value: String(t) }, `【${D2EC_CRAFT_TIER[t]}】${text(line, t)}`);
+if (t === r.tier) o.selected = true;
+return o;
+}));
+wrap.append(d2edEl('label', { class: 'd2ec-row' }, pick, d2edEl('button', { type: 'button', onclick: e => { e.preventDefault(); sel.rows.splice(k, 1); draw(); } }, '移除')));
+});
+if (!sel.rows.length) wrap.append(d2edEl('p', { class: 'd2ec-fixed' }, '（還沒有能力，從下面加入，最多 6 條）'));
+if (sel.rows.length < D2EC_CRAFT_MAX) {
+const used = new Set(sel.rows.flatMap(r => d2ecCraftKeys(pool.find(l => l.key === r.key))));
+const free = pool.filter(l => !d2ecCraftKeys(l).some(x => used.has(x)));
+const group = (label, kind) => {
+const list = free.filter(l => l.kind === kind).map(l => [l, text(l, l.top)]).sort((a, b) => a[1].localeCompare(b[1], 'zh-Hant'));
+return list.length ? d2edEl('optgroup', { label: `${label}（${list.length}）` }, ...list.map(([l, t]) => d2edEl('option', { value: l.key }, t))) : null;
+};
+const add = d2edEl('select', { class: 'd2ec-craft-add', style: 'flex: 1; min-width: 0', onchange: e => {
+const line = pool.find(l => l.key === e.target.value);
+if (!line) return;
+sel.rows.push({ key: line.key, tier: line.top });
+draw();
+} }, d2edEl('option', { value: '' }, `加入能力…（第 ${sel.rows.length + 1} 條，共 6 條）`), ...[group('專屬能力', 'unique'), group('一般詞綴', 'affix'), group('凹槽', 'socket')].filter(Boolean));
+wrap.append(d2edEl('label', { class: 'd2ec-row' }, add));
+}
+const it = sel.make();
+preview.replaceChildren(it
+? d2edEl('div', {}, d2edEl('p', { class: 'd2ec-fixed', style: 'color: #ffa800; font-weight: bold' }, d2ecTr(it.name)),
+d2edEl('p', { class: 'd2ec-range', style: 'margin: 2px 0' }, d2ecTr(it.base) + (it.defense !== undefined ? `・防禦 ${it.defense}` : '') + (it.sockets ? `・有凹槽（${it.sockets}）` : '')),
+...d2ecLineTexts(it.stats.map(s => ({ ...s }))).map(t => d2edEl('p', { class: 'd2ec-fixed' }, t)))
+: d2edEl('p', { class: 'd2ec-fixed', style: 'color: #ff8a7a' }, '遊戲不接受這樣的組合'));
+};
+const clsRow = d2edEl('label', { class: 'd2ec-row' }, d2edEl('span', { class: 'd2ec-label' }, '用哪個職業打造'),
+d2edEl('select', { onchange: e => { sel.cls = e.target.value; load(); draw(); } }, ...def.classes.map(c => {
+const o = d2edEl('option', { value: c }, D2EC_CRAFT_CLS_ZH[c] || c);
+if (c === sel.cls) o.selected = true;
+return o;
+})));
+sel.seed = d2ecCraftSeed(sel);
+load();
+draw();
+box.replaceChildren(d2edEl('div', { class: 'd2ec-title d2ec-r-crafted' }, d2ecIcon('crafted', def.name, def.base), d2edEl('div', {}, d2edEl('b', {}, d2ecTr(def.base)), d2edEl('small', {}, '打造・工欲善其事'))),
+clsRow, d2edEl('h4', {}, '能力'), wrap,
+d2edEl('p', { class: 'd2ec-range', style: 'margin: 4px 0' }, '跟恰西「工欲善其事」的卡片一樣：每條能力分普通／魔法／稀有／獨特四級，數值由級數決定；同類的能力只能選一條。職業不同，可選的技能類能力也不同。'),
+d2edEl('h4', {}, '完成的樣子'), preview,
+d2edEl('div', { class: 'd2ec-actions' },
+d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: d2ecCreate }, '確定'),
+d2edEl('button', { type: 'button', onclick: () => { sel.seed = d2ecCraftSeed(sel); draw(); } }, '換名字'),
+d2edEl('span', { class: 'd2ec-msg' })));
+};
+function d2ecSelect(def, base = def.base) {
+if (def.rarity === 'crafted') { d2ecCraftSelect(def); return; }
+const box = D2EC.overlay.querySelector('.d2ec-editor');
+if (def.rarity === 'base') {   // 無能力底材：只調防禦和洞數
 const sel = D2EC.sel = { def, base: def.base, plain: true };
 for (const b of D2EC.overlay.querySelectorAll('.d2ec-result')) b.classList.toggle('on', b._def === def);
 const row = D2EC.api.tables().bases[def.base] || {};
-const head = d2edEl('div', { class: 'd2ec-title' }, d2ecIcon('base', def.name, def.base), d2edEl('div', {}, d2edEl('b', {}, def.base), d2edEl('small', {}, '底材・普通品質')));
-const body = d2edEl('div', {}, d2edEl('p', { class: 'd2ec-fixed' }, '僅為底材：不帶額外詞綴，可調整防禦與洞數。'));
+const head = d2edEl('div', { class: 'd2ec-title' }, d2ecIcon('base', def.name, def.base), d2edEl('div', {}, d2edEl('b', {}, d2ecTr(def.base)), d2edEl('small', {}, '底材・普通品質')));
+const body = d2edEl('div', {},
+d2edEl('p', { class: 'd2ec-fixed' }, '僅為底材：不帶任何能力（沒有魔法、稀有、獨特屬性），只有底材本身的基本數值。可以調整防禦和洞數，拿去鑲嵌寶石、珠寶或符文之語。'),
+d2edEl('p', { class: 'd2ec-fixed' }, '無形：遊戲規定只有符文之語可以是無形，底材設成無形讀檔時會被遊戲刪除，所以這裡不提供。要無形請直接建立符文之語並勾選無形。'));
 const range = row.defense;
 if (range && range[1] > range[0]) body.append(d2ecNumberRow(v => `底材防禦 ${v}`, range[0], range[1], range[1], read => { sel.defense = { read }; }));
 else if (range) sel.fixedDefense = range[1];
 const sockets = Array.isArray(row.sockets) ? (row.sockets[2] ?? row.sockets[row.sockets.length - 1]) : 0;
 if (sockets > 0) body.append(d2ecNumberRow(v => v ? `洞數 ${v}` : '洞數 0（不打洞）', 0, sockets, sockets, read => { sel.sockets = read; }));
+else body.append(d2edEl('p', { class: 'd2ec-fixed' }, '這種底材不能打洞'));
 box.replaceChildren(head, body, d2edEl('div', { class: 'd2ec-actions' },
 d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: d2ecCreate }, '確定'), d2edEl('span', { class: 'd2ec-msg' })));
 return;
 }
-if (def.rarity === 'misc') {
+if (def.rarity === 'misc') {   // 鑰匙、器官、精華：只選數量
 const sel = D2EC.sel = { def, misc: true };
 for (const b of D2EC.overlay.querySelectorAll('.d2ec-result')) b.classList.toggle('on', b._def === def);
-const head = d2edEl('div', { class: 'd2ec-title d2ec-r-unique' }, d2ecIcon('misc', def.name, def.base), d2edEl('div', {}, d2edEl('b', {}, def.name), d2edEl('small', {}, `道具・${d2ecBaseLabel(def)}`)));
-box.replaceChildren(head, d2ecNumberRow(v => `數量 ${v}`, 1, def.max, 1, read => { sel.count = read; }),
+const head = d2edEl('div', { class: 'd2ec-title d2ec-r-unique' }, d2ecIcon('misc', def.name, def.base), d2edEl('div', {}, d2edEl('b', {}, def.zh), d2edEl('small', {}, `道具・${d2ecBaseLabel(def)}`)));
+const note = def.kind === 'quest' ? '每一個都會算進物品欄金幣旁邊的數量（每次最多 ' + def.max + ' 個）' : '會直接加到物品欄鑰匙旁邊的數量，所有英雄共用（每次最多 99 個）';
+box.replaceChildren(head, d2edEl('p', { class: 'd2ec-fixed' }, note),
+d2ecNumberRow(v => `數量 ${v}`, 1, def.max, 1, read => { sel.count = read; }),
 d2edEl('div', { class: 'd2ec-actions' }, d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: d2ecCreate }, '確定'), d2edEl('span', { class: 'd2ec-msg' })));
 return;
 }
@@ -1359,8 +1600,8 @@ let item, groups;
 try {
 item = d2ecBaseItem(def, base);
 groups = d2ecGroups(def, base, item);
-} catch (_) {
-box.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, '這件裝備讀不到能力資料。'));
+} catch (e) {
+box.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, '這件裝備讀不到能力資料，可能是遊戲更新了。'));
 return;
 }
 const sel = D2EC.sel = { def, base, groups };
@@ -1368,12 +1609,12 @@ for (const b of D2EC.overlay.querySelectorAll('.d2ec-result')) b.classList.toggl
 const baseLine = def.rarity === 'runeword'
 ? d2edEl('label', { class: 'd2ec-row' }, d2edEl('span', { class: 'd2ec-label' }, '底材'),
 d2edEl('select', { onchange: e => d2ecSelect(def, e.target.value) }, ...d2ecRunewordBases(def).map(name => {
-const o = d2edEl('option', { value: name }, name);
+const o = d2edEl('option', { value: name }, d2ecTr(name));
 if (name === base) o.selected = true;
 return o;
 })))
-: d2edEl('p', { class: 'd2ec-base' }, base);
-const head = d2edEl('div', { class: 'd2ec-title d2ec-r-' + def.rarity }, d2ecIcon(def.rarity, def.name, base), d2edEl('div', {}, d2edEl('b', {}, def.name), d2edEl('small', {}, `${D2EC_RARITY[def.rarity]}${def.set ? '・' + def.set : ''}${def.runes ? '・' + def.runes.join('・') : ''}`)));
+: d2edEl('p', { class: 'd2ec-base' }, d2ecTr(base));
+const head = d2edEl('div', { class: 'd2ec-title d2ec-r-' + def.rarity }, d2ecIcon(def.rarity, def.name, base), d2edEl('div', {}, d2edEl('b', {}, def.zh), d2edEl('small', {}, `${D2EC_RARITY[def.rarity]}${def.set ? '・' + d2ecTr(def.set) : ''}${def.runes ? '・' + def.runes.map(r => d2ecTr(r + ' Rune').replace(/符文$/, '')).join('・') : ''}`)));
 const body = d2edEl('div', {});
 const range = D2EC.api.tables().bases[base] && D2EC.api.tables().bases[base].defense;
 if (range && item.defense !== undefined && !item.stats.some(s => s.stat === 'item_armor_percent') && range[1] > range[0]) {
@@ -1385,13 +1626,14 @@ for (const g of groups) {
 const stats = g.at === 'stats' ? item.stats : item.bonus[g.at];
 if (g.tag) body.append(d2edEl('h4', {}, g.tag));
 for (const row of g.rows) {
+// 插槽、耐久度這類遊戲不顯示也沒有作用的能力不列出來，照骰出來的值
 if (d2ecLineTexts(row.idxs.map(i => ({ ...stats[i] }))).length) body.append(d2ecNumberRow(v => d2ecRowText(row, stats, v), row.lo, row.hi, row.def, read => { row.read = read; }));
 }
 for (const line of d2ecLineTexts(g.fixed.map(s => ({ ...s })))) body.append(d2edEl('p', { class: 'd2ec-fixed' }, line));
 }
 box.replaceChildren(head, baseLine, body, d2edEl('div', { class: 'd2ec-actions' },
 d2edEl('button', { type: 'button', class: 'd2ec-ok', onclick: d2ecCreate }, '確定'), d2edEl('span', { class: 'd2ec-msg' })));
-}
+};
 function d2ecSearch() {
 const { overlay, api } = D2EC;
 const list = overlay.querySelector('.d2ec-results');
@@ -1400,13 +1642,13 @@ if (!words.length) { list.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, '�
 const found = api.all.filter(d => words.every(w => d.hay.includes(w)));
 if (!found.length) { list.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, '找不到符合的裝備。')); return; }
 list.replaceChildren(...found.map(def => {
-const b = d2edEl('button', { type: 'button', class: 'd2ec-result d2ec-r-' + def.rarity, onclick: () => d2ecSelect(def) }, d2ecIcon(def.rarity, def.name, def.base), d2edEl('span', {}, def.name, d2edEl('small', {}, `${D2EC_RARITY[def.rarity]}・${d2ecBaseLabel(def)}`)));
+const b = d2edEl('button', { type: 'button', class: 'd2ec-result d2ec-r-' + def.rarity, onclick: () => d2ecSelect(def) }, d2ecIcon(def.rarity, def.name, def.base), d2edEl('span', {}, def.zh, d2edEl('small', {}, `${D2EC_RARITY[def.rarity]}・${d2ecBaseLabel(def)}`)));
 b._def = def;
 b.classList.toggle('on', !!D2EC.sel && D2EC.sel.def === def);
 return b;
 }));
 if (found.length === 1 && !(D2EC.sel && D2EC.sel.def === found[0])) d2ecSelect(found[0]);
-}
+};
 function d2ecPicker() {
 const { overlay, api } = D2EC;
 if (overlay.querySelector('.d2ec-picker')) return;
@@ -1419,35 +1661,39 @@ const cat = api.cats.find(c => c.id === D2EC.cat) || api.cats[0];
 for (const t of tabs.children) t.classList.toggle('on', t._id === cat.id);
 slots.replaceChildren(...cat.uniques.map(def => d2edEl('button', { type: 'button', class: `d2ec-slot d2ec-r-${def.rarity}${kept.has(def.name) ? ' kept' : ''}`, onclick: () => {
 picker.remove();
-overlay.querySelector('.d2ec-search').value = def.name;
+overlay.querySelector('.d2ec-search').value = def.zh;
 D2EC.sel = null;
 d2ecSearch();
 d2ecSelect(def);
-} }, d2ecIcon(def.rarity, def.name, def.base), d2edEl('span', {}, def.name), d2edEl('small', {}, d2ecBaseLabel(def)))));
+} }, d2ecIcon(def.rarity, def.name, def.base), d2edEl('span', {}, def.zh), d2edEl('small', {}, d2ecBaseLabel(def)))));
 slots.scrollTop = 0;
 };
 for (const c of api.cats) {
-const t = d2edEl('button', { type: 'button', onclick: () => { D2EC.cat = c.id; show(); } }, c.label);
+const t = d2edEl('button', { type: 'button', onclick: () => { D2EC.cat = c.id; show(); } }, d2ecTr(c.label));
 t._id = c.id;
 tabs.append(t);
 }
-picker.append(d2edEl('div', { class: 'd2ec-head' }, d2edEl('b', {}, '裝備一覽'), d2edEl('span', { class: 'd2ec-grow' }), d2edEl('button', { type: 'button', class: 'd2ec-x', 'aria-label': '關閉', onclick: () => picker.remove() }, '×')), tabs, slots);
+if ((!api.craftLines || !api.craftBases) && window.__D2ZH_DESKTOP && (window.__D2ZH_DESKTOP.ecExports || 0) < 7) tabs.append(d2edEl('button', { type: 'button', disabled: '', title: '電腦版主程序更新後要完全關閉遊戲再開一次' }, '打造（重開遊戲後可用）'));
+picker.append(d2edEl('div', { class: 'd2ec-head' }, d2edEl('b', {}, '獨特物品'), d2edEl('span', { class: 'd2ec-grow' }), d2edEl('button', { type: 'button', class: 'd2ec-x', 'aria-label': '關閉', onclick: () => picker.remove() }, '×')), tabs, slots);
 overlay.append(picker);
 show();
-}
+};
+function d2ecFailText() {
+return d2ecNeedRestart() ? '電腦版剛更新，請完全關閉遊戲再重開一次，就能使用裝備創造。' : '讀不到遊戲的裝備資料，可能是資料還沒載入，或遊戲更新了。';
+};
 function d2ecClose() {
 if (!D2EC.overlay) return;
 D2EC.overlay.remove();
 D2EC.overlay = null;
 D2EC.sel = null;
-}
+};
 async function d2ecShow() {
-if (D2EC.overlay || D2IE.overlay) return;
-const search = d2edEl('input', { type: 'search', class: 'd2ec-search', placeholder: '搜尋裝備，例如：Enigma', autocomplete: 'off', spellcheck: 'false', 'aria-label': '搜尋裝備' });
+if (D2EC.overlay) return;
+const search = d2edEl('input', { type: 'search', class: 'd2ec-search', placeholder: '搜尋裝備，例如：謎團', autocomplete: 'off', spellcheck: 'false', 'aria-label': '搜尋裝備' });
 const results = d2edEl('div', { class: 'd2ec-results' }, d2edEl('p', { class: 'd2ec-hint' }, '讀取裝備資料中…'));
 const overlay = D2EC.overlay = d2edEl('div', { id: 'd2ec-overlay', role: 'dialog', 'aria-label': '裝備創造' },
 d2edEl('div', { class: 'd2ec-head' }, d2edEl('b', {}, '裝備創造'), search,
-d2edEl('button', { type: 'button', class: 'd2ec-pick', onclick: () => { if (D2EC.api && D2EC.api.ready) d2ecPicker(); else d2ecNotice(D2EC.failed ? '讀不到遊戲的裝備資料。' : '裝備資料還在讀取，請稍候再按一次。'); } }, '自行挑選'),
+d2edEl('button', { type: 'button', class: 'd2ec-pick', onclick: () => { if (D2EC.api && D2EC.api.ready) d2ecPicker(); else d2ecNotice(D2EC.failed ? d2ecFailText() : '裝備資料還在讀取，請稍候再按一次。'); } }, '自行挑選'),
 d2edEl('button', { type: 'button', class: 'd2ec-x', 'aria-label': '關閉', onclick: d2ecClose }, '×')),
 d2edEl('div', { class: 'd2ec-main' }, results, d2edEl('div', { class: 'd2ec-editor' })),
 d2edEl('div', { class: 'd2ec-inv' }));
@@ -1461,941 +1707,168 @@ document.body.append(overlay);
 const api = await d2ecLoad();
 if (D2EC.overlay !== overlay) return;
 D2EC.failed = !api;
-if (!api) { results.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, '讀不到遊戲的裝備資料。')); return; }
+if (!api) { results.replaceChildren(d2edEl('p', { class: 'd2ec-hint' }, d2ecFailText())); return; }
 search.addEventListener('input', d2ecSearch);
 d2ecSearch();
 d2ecInventory();
 search.focus();
-}
+};
+function d2ecNeedRestart() {
+const desk = window.__D2ZH_DESKTOP;
+return !!desk && (desk.ecExports || 0) < 3;
+};
+function d2ecQuitGame(card) {
+const quit = () => {
+const app = window.d2app;
+if (app && typeof app.quit === 'function') app.quit().catch(() => window.close());
+else window.close();
+};
+try { localStorage.setItem('d2zh:ecQuitAt', String(Date.now())); } catch (e) {}
+let left = 5;
+const count = d2edEl('b', { style: 'display: inline; color: #e8c060' }, String(left));
+const modal = d2edEl('div', { class: 'd2ed-modal' });
+modal.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '需要重新啟動遊戲' },
+d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '電腦版剛更新，要重新啟動遊戲才能使用裝備創造。遊戲會自動存檔並關閉，請再從桌面重新打開遊戲。'),
+d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, count, ' 秒後自動關閉遊戲'),
+d2edEl('div', { class: 'd2ed-row' },
+d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: () => { clearInterval(timer); quit(); } }, '立即關閉遊戲'))));
+card.append(modal);
+const timer = setInterval(() => {
+left--;
+count.textContent = String(Math.max(left, 0));
+if (left > 0) return;
+clearInterval(timer);
+quit();
+}, 1000);
+};
 function d2ecConfirm() {
 const card = D2ED.panel && D2ED.panel.querySelector('.d2ed-card');
-if (!card || card.querySelector('.d2ec-modal')) return;
-const modal = d2edEl('div', { class: 'd2ec-modal' });
-const close = () => modal.remove();
-modal.append(d2edEl('div', { class: 'd2ec-modal-box', role: 'alertdialog', 'aria-label': '裝備創造提醒' },
-d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '請小心使用此功能，會影響遊戲終局體驗。'),
-d2edEl('div', { class: 'd2ec-row' },
-d2edEl('button', { type: 'button', class: 'd2ec-main', onclick: () => { close(); d2ecShow(); } }, '確定'),
-d2edEl('button', { type: 'button', onclick: close }, '取消'))));
-card.append(modal);
-}
-
-/* ================= 保留遠端加載：爬塔高手（Auto.js） ================= */
-function d2edTowerInstall() {
-if (window.__D2_TOWER_HELPER__) return window.__D2_TOWER_HELPER__;
-
-let windowOpen = false;
-let cachedCode = '';
-
-function syncPanelButtons() {
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-}
-
-function findTowerPanels() {
-const all = [...document.querySelectorAll('div, section, aside')];
-return all.filter(el => {
-if (el.id === 'd2ed-overlay' || el.id === 'd2ec-overlay' || el.id === 'd2-speed-panel') return false;
-if (el.closest('#d2ed-overlay') || el.closest('#d2ec-overlay')) return false;
-const txt = (el.textContent || '').trim();
-return (txt.includes('爬塔助手') || txt.includes('啟動巡檢')) && el.getBoundingClientRect().width > 120 && el.getBoundingClientRect().height > 80;
-});
-}
-
-function stopRunningPatrol() {
-const panels = findTowerPanels();
-for (const p of panels) {
-const btns = [...p.querySelectorAll('button')];
-const stopBtn = btns.find(b => /停止|暫停|結束/.test((b.textContent || '').trim()));
-if (stopBtn) {
-try { stopBtn.click(); } catch (_) {}
-}
-}
-}
-
-function destroyTowerWindows() {
-stopRunningPatrol();
-const panels = findTowerPanels();
-for (const p of panels) {
-try { p.remove(); } catch (_) {}
-}
-windowOpen = false;
-}
-
-async function fetchAndRunTowerScript() {
-const cleanUrl = String(D2ED_TOWER_MOD_URL || '').trim();
-if (!/^https?:\/\//i.test(cleanUrl)) return false;
-if (!cachedCode) {
-const target = `${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
-const res = await fetch(target, { cache: 'no-store' });
-if (!res.ok) throw new Error('HTTP ' + res.status);
-cachedCode = await res.text();
-}
-eval(cachedCode);
-return true;
-}
-
-async function openWindow() {
-destroyTowerWindows();
-try {
-await fetchAndRunTowerScript();
-windowOpen = true;
-console.log('[大神系統] 爬塔高手模組 已載入');
-} catch (err) {
-windowOpen = false;
-console.warn('[大神系統] 爬塔高手模組 載入失敗：', err);
-}
-syncPanelButtons();
-return api;
-}
-
-function closeAndStop() {
-destroyTowerWindows();
-syncPanelButtons();
-}
-
-const api = {
-isOpen() {
-return windowOpen && findTowerPanels().length > 0;
-},
-isActive() {
-return windowOpen || findTowerPanels().length > 0;
-},
-openWindow,
-closeAndStop
-};
-
-window.__D2_TOWER_HELPER__ = api;
-return api;
-}
-
-function d2edTowerSection() {
-const towerHelper = d2edTowerInstall();
-const active = towerHelper.isActive();
-const launch = async () => {
-await towerHelper.openWindow();
-d2edToast('已開啟爬塔高手視窗');
-};
-const closeStop = () => {
-towerHelper.closeAndStop();
-d2edToast('已關閉爬塔高手並完全結束');
-};
-return d2edEl('section', { class: 'd2ed-sec' },
-d2edEl('h3', {}, '爬塔高手'),
-d2edEl('p', { class: 'd2ed-note' }, '按下開啟後彈出爬塔高手視窗；按下關閉會完全結束爬塔助手並關閉視窗。'),
-d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
-d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '開啟'),
-d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? '啟動中' : '已關閉'}`)));
-}
-
-/* ================= 遠端模組接入：淬鍊助手（Forging.js） ================= */
-function d2edForgingInstall() {
-if (window.__D2_FORGING_HELPER__) return window.__D2_FORGING_HELPER__;
-
-let windowOpen = false;
-let cachedCode = '';
-
-function syncPanelButtons() {
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-}
-
-function findForgingPanels() {
-const all = [...document.querySelectorAll('div, section, aside')];
-return all.filter(el => {
-if (el.id === 'd2ed-overlay' || el.id === 'd2ec-overlay' || el.id === 'd2-speed-panel') return false;
-if (el.closest('#d2ed-overlay') || el.closest('#d2ec-overlay')) return false;
-const idStr = String(el.id || '').toLowerCase();
-const clsStr = typeof el.className === 'string' ? el.className.toLowerCase() : '';
-if (idStr.includes('forge') || idStr.includes('temper') || clsStr.includes('forge') || clsStr.includes('temper')) {
-return el.getBoundingClientRect().width > 100 && el.getBoundingClientRect().height > 60;
-}
-const txt = (el.textContent || '').trim();
-return (txt.includes('淬鍊助手') || txt.includes('淬煉助手') || txt.includes('開始淬鍊') || txt.includes('自動淬鍊')) && el.getBoundingClientRect().width > 120 && el.getBoundingClientRect().height > 80;
-});
-}
-
-function stopRunningForging() {
-try {
-if (window.__D2_FORGING_STOP__ && typeof window.__D2_FORGING_STOP__ === 'function') {
-window.__D2_FORGING_STOP__();
-}
-} catch (_) {}
-const panels = findForgingPanels();
-for (const p of panels) {
-const btns = [...p.querySelectorAll('button')];
-const stopBtn = btns.find(b => /停止|暫停|結束|關閉/.test((b.textContent || '').trim()));
-if (stopBtn) {
-try { stopBtn.click(); } catch (_) {}
-}
-}
-}
-
-function destroyForgingWindows() {
-stopRunningForging();
-const panels = findForgingPanels();
-for (const p of panels) {
-try { p.remove(); } catch (_) {}
-}
-try {
-window.__D2_FORGING_LOADED__ = false;
-window.__D2_TEMPER_HELPER_LOADED__ = false;
-} catch (_) {}
-windowOpen = false;
-}
-
-async function fetchAndRunForgingScript() {
-const cleanUrl = String(D2ED_FORGING_MOD_URL || '').trim();
-if (!/^https?:\/\//i.test(cleanUrl)) return false;
-const target = `${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
-const res = await fetch(target, { cache: 'no-store' });
-if (!res.ok) throw new Error('HTTP ' + res.status);
-cachedCode = await res.text();
-eval(cachedCode);
-return true;
-}
-
-async function openWindow() {
-destroyForgingWindows();
-try {
-await fetchAndRunForgingScript();
-windowOpen = true;
-console.log('[大神系統] 淬鍊助手模組 已載入');
-} catch (err) {
-windowOpen = false;
-console.warn('[大神系統] 淬鍊助手模組 載入失敗：', err);
-}
-syncPanelButtons();
-return api;
-}
-
-function closeAndStop() {
-destroyForgingWindows();
-syncPanelButtons();
-}
-
-const api = {
-isOpen() {
-return windowOpen && findForgingPanels().length > 0;
-},
-isActive() {
-return windowOpen || findForgingPanels().length > 0;
-},
-openWindow,
-closeAndStop
-};
-
-window.__D2_FORGING_HELPER__ = api;
-return api;
-}
-
-function d2edForgingSection() {
-const forgingHelper = d2edForgingInstall();
-const active = forgingHelper.isActive();
-const launch = async () => {
-await forgingHelper.openWindow();
-d2edToast('已開啟淬鍊助手視窗');
-};
-const closeStop = () => {
-forgingHelper.closeAndStop();
-d2edToast('已關閉淬鍊助手並完全結束');
-};
-return d2edEl('section', { class: 'd2ed-sec' },
-d2edEl('h3', {}, '淬鍊助手'),
-d2edEl('p', { class: 'd2ed-note' }, '按下開啟後從遠端載入並彈出淬鍊助手視窗；按下關閉會完全結束淬鍊助手並關閉視窗。'),
-d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
-d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '開啟'),
-d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? '啟動中' : '已關閉'}`)));
-}
-
-/* ================= 遠端模組接入：賭博助手（du_bo.js） ================= */
-function d2edGambleInstall() {
-if (window.__D2_GAMBLE_HELPER__) return window.__D2_GAMBLE_HELPER__;
-
-let windowOpen = false;
-let cachedCode = '';
-
-function syncPanelButtons() {
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-}
-
-function findGamblePanels() {
-const all = [...document.querySelectorAll('div, section, aside')];
-return all.filter(el => {
-if (el.id === 'd2ed-overlay' || el.id === 'd2ec-overlay' || el.id === 'd2-speed-panel') return false;
-if (el.closest('#d2ed-overlay') || el.closest('#d2ec-overlay')) return false;
-const idStr = String(el.id || '').toLowerCase();
-const clsStr = typeof el.className === 'string' ? el.className.toLowerCase() : '';
-if (idStr.includes('gamble') || idStr.includes('dubo') || idStr.includes('du_bo') || clsStr.includes('gamble') || clsStr.includes('dubo')) {
-return el.getBoundingClientRect().width > 100 && el.getBoundingClientRect().height > 60;
-}
-const txt = (el.textContent || '').trim();
-return (txt.includes('賭博助手') || txt.includes('自動賭博') || txt.includes('開始賭博')) && el.getBoundingClientRect().width > 120 && el.getBoundingClientRect().height > 80;
-});
-}
-
-function stopRunningGamble() {
-try {
-if (window.__D2_GAMBLE_STOP__ && typeof window.__D2_GAMBLE_STOP__ === 'function') {
-window.__D2_GAMBLE_STOP__();
-}
-if (window.__D2_DU_BO_STOP__ && typeof window.__D2_DU_BO_STOP__ === 'function') {
-window.__D2_DU_BO_STOP__();
-}
-} catch (_) {}
-const panels = findGamblePanels();
-for (const p of panels) {
-const btns = [...p.querySelectorAll('button')];
-const stopBtn = btns.find(b => /停止|暫停|結束|關閉/.test((b.textContent || '').trim()));
-if (stopBtn) {
-try { stopBtn.click(); } catch (_) {}
-}
-}
-}
-
-function destroyGambleWindows() {
-stopRunningGamble();
-const panels = findGamblePanels();
-for (const p of panels) {
-try { p.remove(); } catch (_) {}
-}
-try {
-window.__D2_GAMBLE_LOADED__ = false;
-window.__D2_DU_BO_LOADED__ = false;
-window.__D2_GAMBLE_HELPER_LOADED__ = false;
-} catch (_) {}
-windowOpen = false;
-}
-
-async function fetchAndRunGambleScript() {
-const cleanUrl = String(D2ED_GAMBLE_MOD_URL || '').trim();
-if (!/^https?:\/\//i.test(cleanUrl)) return false;
-const target = `${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
-const res = await fetch(target, { cache: 'no-store' });
-if (!res.ok) throw new Error('HTTP ' + res.status);
-cachedCode = await res.text();
-eval(cachedCode);
-return true;
-}
-
-async function openWindow() {
-destroyGambleWindows();
-try {
-await fetchAndRunGambleScript();
-windowOpen = true;
-console.log('[大神系統] 賭博助手模組 已載入');
-} catch (err) {
-windowOpen = false;
-console.warn('[大神系統] 賭博助手模組 載入失敗：', err);
-}
-syncPanelButtons();
-return api;
-}
-
-function closeAndStop() {
-destroyGambleWindows();
-syncPanelButtons();
-}
-
-const api = {
-isOpen() {
-return windowOpen && findGamblePanels().length > 0;
-},
-isActive() {
-return windowOpen || findGamblePanels().length > 0;
-},
-openWindow,
-closeAndStop
-};
-
-window.__D2_GAMBLE_HELPER__ = api;
-return api;
-}
-
-function d2edGambleSection() {
-const gambleHelper = d2edGambleInstall();
-const active = gambleHelper.isActive();
-const launch = async () => {
-await gambleHelper.openWindow();
-d2edToast('已開啟賭博助手視窗');
-};
-const closeStop = () => {
-gambleHelper.closeAndStop();
-d2edToast('已關閉賭博助手並完全結束');
-};
-return d2edEl('section', { class: 'd2ed-sec' },
-d2edEl('h3', {}, '賭博助手'),
-d2edEl('p', { class: 'd2ed-note' }, '按下開啟後從遠端載入並彈出賭博助手視窗；按下關閉會完全結束賭博助手並關閉視窗。'),
-d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
-d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '開啟'),
-d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? '啟動中' : '已關閉'}`)));
-}
-
-/* ================= 內建整合：加速助手（遊戲變速與 429 保護） ================= */
-function d2edSpeedInstall() {
-if (window.__D2_SPEED_HELPER__) return window.__D2_SPEED_HELPER__;
-
-const MIN_SPEED = 1.0;
-const MAX_SPEED = 3.0;
-const STEP = 0.25;
-
-let currentSpeed = 1.0;
-let savedSpeedBefore429 = null;
-let isProtected = false;
-let protectTimer = null;
-let windowOpen = false;
-let activeHooks = false;
-
-let lastRealTs = null;
-let lastVirtTs = null;
-
-let savedRAF = null;
-let savedFetch = null;
-let savedXHROpen = null;
-let savedXHRSend = null;
-
-let uiRefs = null;
-let onMouseMove = null;
-let onMouseUp = null;
-
-function syncPanelButtons() {
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-}
-
-function broadcastSpeed() {
-window.__D2_CURRENT_SPEED__ = currentSpeed;
-try {
-window.dispatchEvent(new CustomEvent('d2:speed-change', {
-detail: { speed: currentSpeed, isProtected }
-}));
-} catch (_) {}
-}
-
-function installHooks() {
-if (activeHooks) return;
-activeHooks = true;
-
-savedRAF = window.requestAnimationFrame;
-savedFetch = window.fetch;
-savedXHROpen = XMLHttpRequest.prototype.open;
-savedXHRSend = XMLHttpRequest.prototype.send;
-
-const baseRAF = savedRAF.bind(window);
-const baseFetch = savedFetch.bind(window);
-const baseXHROpen = savedXHROpen;
-const baseXHRSend = savedXHRSend;
-
-window.requestAnimationFrame = (callback) => {
-return baseRAF((realTimestamp) => {
-if (!windowOpen || !activeHooks) {
-callback(realTimestamp);
+if (!card || card.querySelector('.d2ed-modal')) return;
+if (d2ecNeedRestart()) {
+// 只在自動更新開著、而且還沒幫他關過時才強制關遊戲；關過一次重開還是舊版（更新沒下載成功或被關掉），再關也沒用，改成說明
+let quitBefore = false;
+try { quitBefore = !!localStorage.getItem('d2zh:ecQuitAt'); } catch (e) {}
+if (window.__D2ZH_DESKTOP.autoUpdate !== false && !quitBefore) { d2ecQuitGame(card); return; }
+const tip = d2edEl('div', { class: 'd2ed-modal' });
+tip.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '需要更新電腦版' },
+d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, quitBefore
+? '遊戲重開後，電腦版中文化的主程序還是舊版（可能更新沒有下載成功），所以裝備創造還不能用。請在面板下方按「檢查更新」，更新完成後再完全關閉遊戲重開一次。'
+: '你關掉了電腦版中文化的自動更新，主程序還是舊版，所以裝備創造還不能用。請在面板下方按「檢查更新」，更新完成後再完全關閉遊戲重開一次。'),
+d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: () => tip.remove() }, '確定'))));
+card.append(tip);
 return;
 }
-if (lastRealTs === null) {
-lastRealTs = realTimestamp;
-lastVirtTs = realTimestamp;
-} else {
-const delta = realTimestamp - lastRealTs;
-lastVirtTs += delta * currentSpeed;
-lastRealTs = realTimestamp;
-}
-callback(lastVirtTs);
-});
+try { localStorage.removeItem('d2zh:ecQuitAt'); } catch (e) {}
+const modal = d2edEl('div', { class: 'd2ed-modal' });
+const close = () => modal.remove();
+modal.append(d2edEl('div', { class: 'd2ed-modal-box', role: 'alertdialog', 'aria-label': '裝備創造提醒' },
+d2edEl('p', { style: 'margin: 6px 0; color: #d8d0c0' }, '請小心使用此功能，會影響遊戲終局體驗！建議適度使用以免沒東西可玩。'),
+d2edEl('div', { class: 'd2ed-row' },
+d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: () => { close(); d2ecShow(); } }, '確定'),
+d2edEl('button', { type: 'button', onclick: close }, '取消'))));
+card.append(modal);
 };
-
-window.fetch = async (...args) => {
-const response = await baseFetch(...args);
-if (windowOpen && activeHooks) {
-const url = typeof args[0] === 'string' ? args[0] : (args[0]?.url || '');
-if (url.includes('/api/save') && response.status === 429) {
-trigger429Protection();
+function d2edMenu(inRun) {
+if (!d2edUnlocked()) D2ED.open = {};
+const open = D2ED.open || (D2ED.open = {});
+const out = [];
+for (const [id, label, content] of [
+['char', '人物修改', () => inRun ? d2edRunSection() : d2edSaveSection()],
+['help', '助手', d2helpSection],
+['forge', '鐵砧與裝備修改', d2edForgeSection]]) {
+const on = !!open[id];
+out.push(d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', style: 'flex: 1; padding: 8px 12px; text-align: left', 'aria-expanded': String(on), onclick: () => {
+if (!d2edUnlocked()) {
+try { localStorage.setItem(D2ED_UNLOCK_KEY, '1'); } catch (e) { alert('無法啟用：' + e); return; }
+D2ED.open = { [id]: true };
+d2edRender(); d2edToast('已啟用修改功能'); return;
 }
+open[id] = !on; d2edRender();
+} }, (on ? '▾ ' : '▸ ') + label)));
+if (on) out.push(content());
 }
-return response;
+return out;
 };
-
-XMLHttpRequest.prototype.open = function(method, url, ...rest) {
-this._d2SpdUrl = url || '';
-return baseXHROpen.apply(this, [method, url, ...rest]);
-};
-XMLHttpRequest.prototype.send = function(...args) {
-this.addEventListener('load', function() {
-if (windowOpen && activeHooks && this._d2SpdUrl && this._d2SpdUrl.includes('/api/save') && this.status === 429) {
-trigger429Protection();
-}
-});
-return baseXHRSend.apply(this, args);
-};
-}
-
-function uninstallHooks() {
-if (!activeHooks) return;
-if (savedRAF) { window.requestAnimationFrame = savedRAF; savedRAF = null; }
-if (savedFetch) { window.fetch = savedFetch; savedFetch = null; }
-if (savedXHROpen) { XMLHttpRequest.prototype.open = savedXHROpen; savedXHROpen = null; }
-if (savedXHRSend) { XMLHttpRequest.prototype.send = savedXHRSend; savedXHRSend = null; }
-activeHooks = false;
-lastRealTs = null;
-lastVirtTs = null;
-}
-
-function clearProtectTimer() {
-if (protectTimer) {
-clearTimeout(protectTimer);
-protectTimer = null;
-}
-}
-
-function updateUI() {
-if (!uiRefs) return;
-const { valEl, statusEl, panel } = uiRefs;
-valEl.textContent = `${currentSpeed.toFixed(2)}x`;
-if (isProtected) {
-valEl.style.color = '#f87171';
-statusEl.textContent = '⚠️429已降1.00x';
-statusEl.style.color = '#f87171';
-panel.style.borderColor = '#ef4444';
-} else {
-valEl.style.color = currentSpeed > 1.0 ? '#4ade80' : '#e2e8f0';
-statusEl.textContent = '存檔監控中';
-statusEl.style.color = '#94a3b8';
-panel.style.borderColor = '#8c6d3f';
-}
-}
-
-function setSpeed(newSpeed, fromProtection = false) {
-const clamped = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.round(newSpeed * 100) / 100));
-currentSpeed = clamped;
-
-if (currentSpeed === 1.0 && lastRealTs !== null) {
-lastVirtTs = lastRealTs;
-}
-
-if (!fromProtection) {
-isProtected = false;
-savedSpeedBefore429 = null;
-clearProtectTimer();
-}
-updateUI();
-broadcastSpeed();
-}
-
-function trigger429Protection() {
-if (!windowOpen || !activeHooks) return;
-if (!isProtected) {
-savedSpeedBefore429 = currentSpeed > 1.0 ? currentSpeed : 1.5;
-}
-isProtected = true;
-setSpeed(1.0, true);
-console.warn('[變速保護] 偵測到 429 限流，已強制降至 1.00x 保護存檔 15 秒');
-
-clearProtectTimer();
-protectTimer = setTimeout(() => {
-protectTimer = null;
-if (!windowOpen || !activeHooks) return;
-isProtected = false;
-const restoreTarget = savedSpeedBefore429 || 1.5;
-savedSpeedBefore429 = null;
-setSpeed(restoreTarget, false);
-}, 15000);
-}
-
-function destroyWindowOnly() {
-if (onMouseMove) { window.removeEventListener('mousemove', onMouseMove); onMouseMove = null; }
-if (onMouseUp) { window.removeEventListener('mouseup', onMouseUp); onMouseUp = null; }
-document.getElementById('d2-speed-panel')?.remove();
-uiRefs = null;
-windowOpen = false;
-}
-
-function createWindow() {
-destroyWindowOnly();
-windowOpen = true;
-
-const panel = document.createElement('div');
-panel.id = 'd2-speed-panel';
-Object.assign(panel.style, {
-position: 'fixed',
-top: '44px',
-left: '12px',
-zIndex: '2147483646',
-background: 'rgba(20, 20, 24, 0.92)',
-border: '1px solid #8c6d3f',
-borderRadius: '6px',
-padding: '6px 10px',
-color: '#f0e6d2',
-fontFamily: UI_FONT,
-fontSize: '13px',
-display: 'flex',
-alignItems: 'center',
-gap: '6px',
-boxShadow: '0 2px 8px rgba(0,0,0,0.6)',
-userSelect: 'none',
-cursor: 'move'
-});
-
-const btnStyle = 'background:#3a2e1f; color:#f5d796; border:1px solid #8c6d3f; border-radius:4px; padding:2px 7px; cursor:pointer; font-weight:bold;';
-panel.innerHTML = `
-<span style="color:#c8aa6e; font-weight:bold;">⚡變速</span>
-<button id="d2-spd-down" style="${btnStyle}">-0.25</button>
-<span id="d2-spd-val" style="min-width:46px; text-align:center; font-weight:bold; color:#e2e8f0;">1.00x</span>
-<button id="d2-spd-up" style="${btnStyle}">+0.25</button>
-<button id="d2-spd-reset" style="${btnStyle} margin-left:2px; color:#cbd5e1;">1.0x</button>
-<span id="d2-spd-status" style="font-size:11px; color:#94a3b8; margin-left:4px;">存檔監控中</span>
-`;
-document.body.appendChild(panel);
-
-const valEl = panel.querySelector('#d2-spd-val');
-const statusEl = panel.querySelector('#d2-spd-status');
-uiRefs = { panel, valEl, statusEl };
-
-panel.querySelector('#d2-spd-down').onclick = (e) => { e.stopPropagation(); setSpeed(currentSpeed - STEP); };
-panel.querySelector('#d2-spd-up').onclick = (e) => { e.stopPropagation(); setSpeed(currentSpeed + STEP); };
-panel.querySelector('#d2-spd-reset').onclick = (e) => { e.stopPropagation(); setSpeed(1.0); };
-
-let isDragging = false, offsetX = 0, offsetY = 0;
-panel.addEventListener('mousedown', (e) => {
-if (e.target.tagName === 'BUTTON') return;
-isDragging = true;
-offsetX = e.clientX - panel.getBoundingClientRect().left;
-offsetY = e.clientY - panel.getBoundingClientRect().top;
-});
-onMouseMove = (e) => {
-if (!isDragging) return;
-panel.style.left = `${Math.max(0, e.clientX - offsetX)}px`;
-panel.style.top = `${Math.max(0, e.clientY - offsetY)}px`;
-};
-onMouseUp = () => { isDragging = false; };
-window.addEventListener('mousemove', onMouseMove);
-window.addEventListener('mouseup', onMouseUp);
-
-updateUI();
-broadcastSpeed();
-}
-
-const api = {
-isOpen() {
-return windowOpen;
-},
-isActive() {
-return windowOpen || activeHooks;
-},
-getSpeed() {
-return currentSpeed;
-},
-openWindow() {
-installHooks();
-createWindow();
-syncPanelButtons();
-return api;
-},
-closeAndStop() {
-clearProtectTimer();
-isProtected = false;
-savedSpeedBefore429 = null;
-currentSpeed = 1.0;
-destroyWindowOnly();
-uninstallHooks();
-broadcastSpeed();
-syncPanelButtons();
-},
-setSpeed(v) {
-setSpeed(v);
-}
-};
-
-window.__D2_SPEED_HELPER__ = api;
-window.__D2_SPEED_CTRL__ = { setSpeed: (v) => api.setSpeed(v), getSpeed: () => api.getSpeed() };
-broadcastSpeed();
-return api;
-}
-
-function d2edSpeedSection() {
-const speedHelper = d2edSpeedInstall();
-const active = speedHelper.isActive();
-const launch = () => {
-speedHelper.openWindow();
-d2edToast('已開啟加速助手視窗');
-};
-const closeStop = () => {
-speedHelper.closeAndStop();
-d2edToast('已關閉加速助手並完全停用');
-};
-return d2edEl('section', { class: 'd2ed-sec' },
-d2edEl('h3', {}, '加速助手（遊戲變速與 429 保護）'),
-d2edEl('p', { class: 'd2ed-note' }, '按下啟動後彈出加速助手視窗；按下關閉會關閉視窗、還原 1.00x 變速並完全解除加速與監控。'),
-d2edEl('div', { class: 'd2ed-row', style: 'align-items: center; flex-wrap: wrap' },
-d2edEl('button', { type: 'button', class: active ? '' : 'd2ed-main', onclick: launch }, '啟動'),
-d2edEl('button', { type: 'button', onclick: closeStop }, '關閉'),
-d2edEl('span', { class: 'd2ed-note', style: 'align-self: center' }, `狀態：${active ? `啟動中（${speedHelper.getSpeed().toFixed(2)}x）` : '已關閉'}`)));
-}
-
-setInterval(() => {
-d2edEnforceLockedFields();
-}, 1000);
-
 function d2edRender() {
-d2edEnforceLockedFields();
-const body = D2ED.panel && D2ED.panel.querySelector('.d2ed-body');
-if (!body) return;
+const body = D2ED.panel.querySelector('.d2ed-body');
+if (D2ZH_ONLINE) {
+// 線上連線失敗時，遊戲會刪掉 d2s:online、在同一頁改成離線（不重新載入）；這時書籤仍是線上模式，重新載入頁面就會恢復
+let fellBack = false;
+try { fellBack = !sessionStorage.getItem('d2s:online'); } catch (_) { /* 讀不到就當仍在線上 */ }
+if (fellBack) {
+body.replaceChildren(d2edEl('div', {},
+d2edEl('h3', {}, '線上連線沒有成功'),
+d2edEl('p', {}, '遊戲已改成離線，但書籤是在線上模式載入的，所以修改功能還沒啟用。重新載入遊戲後就能使用。'),
+d2edEl('div', { class: 'd2ed-row' }, d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: () => location.reload() }, '重新載入'))),
+...[]);
+return;
+}
+body.replaceChildren(d2edEl('div', {},
+d2edEl('h3', {}, '線上模式不可使用'),
+d2edEl('p', {}, `目前是線上遊戲（${D2ZH_ONLINE === 'hardcore' ? '專家模式' : '一般模式'}），修改功能不啟用。`),
+d2edEl('p', { class: 'd2ed-note' }, '大賢者的角色修改、裝備創造、裝備修改、物品過濾擴充等功能，只能在離線遊戲使用。回主選單改玩「離線遊戲」就會恢復。')),
+...[]);
+return;
+}
+// 遊戲中改這一局的人物；在主選單（不在一局裡）改恰西的永久升級
 const inRun = !document.body.classList.contains('no-run');
-const baseSections = d2edUnlocked()
-? [inRun ? d2edRunSection() : d2edSaveSection(), d2edForgeSection()]
-: [d2edLockSection(), d2edForgeSection()];
-const modSections = D2ED.mod.sections.map(fn => {
-try { return fn(); } catch (err) {
-console.warn('[大神系統] 模組區塊渲染失敗：', err);
-return null;
-}
-}).filter(Boolean);
-body.replaceChildren(...baseSections, ...modSections);
-}
-
+if (!d2edUnlocked()) for (const h of D2HELP) d2helpStop(h.id);
+const sections = d2edMenu(inRun);
+body.replaceChildren(...sections.filter(Boolean));
+};
 function d2edOpen() {
 if (D2ED.panel) return;
-const close = () => {
-D2ED.panel.remove();
-D2ED.panel = null;
-d2edSyncLinkedState();
-};
+const close = () => { D2ED.panel.remove(); D2ED.panel = null; };
 D2ED.panel = d2edEl('div', { id: 'd2ed-overlay', onclick: e => { if (e.target.id === 'd2ed-overlay') close(); } },
-d2edEl('div', { class: 'd2ed-card', role: 'dialog', 'aria-label': '大神系統' },
-d2edEl('div', { class: 'd2ed-head' }, d2edEl('b', {}, '大神系統'), d2edEl('span', { class: 'd2ed-ver', title: '版本' }, D2ZH_VERSION), d2edEl('span', { class: 'd2ed-msg' }),
+d2edEl('div', { class: 'd2ed-card', role: 'dialog', 'aria-label': '大賢者' },
+d2edEl('div', { class: 'd2ed-head' }, d2edEl('b', {}, '大賢者'), d2edEl('span', { class: 'd2ed-ver' }, D2ZH_VERSION), d2edEl('span', { class: 'd2ed-msg' }),
 d2edEl('button', { type: 'button', class: 'd2ed-x', onclick: close, 'aria-label': '關閉' }, '×')),
 d2edEl('div', { class: 'd2ed-body' })));
 D2ED.panel.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(); });
 document.body.append(D2ED.panel);
 d2edRender();
-d2edSyncLinkedState();
-}
-
-function d2edTogglePanel() {
-if (D2ED.panel) {
-D2ED.panel.remove();
-D2ED.panel = null;
-d2edSyncLinkedState();
-} else {
-d2edOpen();
-}
-}
-
-const D2ED_SYS_POS_KEY = 'd2ed:大神系統Pos';
-
-function d2edSyncLinkedState() {
-const open = !!D2ED.panel;
-if (D2ED.button) {
-D2ED.button.style.borderColor = open ? '#f0c94a' : '#8f743e';
-}
-}
-
-function readSavedPos(key) {
-try {
-const raw = localStorage.getItem(key);
-if (!raw) return null;
-const pos = JSON.parse(raw);
-if (typeof pos?.left === 'number' && typeof pos?.top === 'number') return { left: pos.left, top: pos.top };
-} catch (_) {}
-return null;
-}
-
-function writeSavedPos(key, el) {
-if (!el) return;
-const rect = el.getBoundingClientRect();
-try {
-localStorage.setItem(key, JSON.stringify({ left: rect.left, top: rect.top }));
-} catch (_) {}
-}
-
-function clampBox(left, top, width, height) {
-const maxLeft = Math.max(0, window.innerWidth - width);
-const maxTop = Math.max(0, window.innerHeight - height);
-return {
-left: Math.min(maxLeft, Math.max(0, left)),
-top: Math.min(maxTop, Math.max(0, top)),
-width,
-height
 };
-}
-
-function getButtonRect() {
-const b = D2ED.button;
-if (!b) return null;
-const bRect = b.getBoundingClientRect();
-const bw = bRect.width || 64;
-const bh = bRect.height || 24;
-let bLeft = parseFloat(b.style.left);
-let bTop = parseFloat(b.style.top);
-if (!Number.isFinite(bLeft) || !Number.isFinite(bTop)) {
-bLeft = bRect.left;
-bTop = bRect.top;
-}
-const clampedB = clampBox(bLeft, bTop, bw, bh);
-return { bLeft: clampedB.left, bTop: clampedB.top, bw, bh };
-}
-
-function applyButtonCoords(bLeft, bTop) {
-if (D2ED.button) {
-D2ED.button.style.left = `${bLeft}px`;
-D2ED.button.style.top = `${bTop}px`;
-D2ED.button.style.right = 'auto';
-}
-}
-
-function initDefaultPositions() {
-const p = getButtonRect();
-if (!p) return;
-const saved = readSavedPos(D2ED_SYS_POS_KEY);
-const defBLeft = window.innerWidth - p.bw - 12;
-const defBTop = 12;
-const targetB = saved ? clampBox(saved.left, saved.top, p.bw, p.bh) : clampBox(defBLeft, defBTop, p.bw, p.bh);
-applyButtonCoords(targetB.left, targetB.top);
-}
-
-function attachButtonDraggable() {
-const b = D2ED.button;
-if (!b) return;
-let dragState = null;
-let suppressTap = false;
-
-b.addEventListener('pointerdown', (e) => {
-if (e.button === 2) return;
-e.preventDefault();
-e.stopPropagation();
-const p = getButtonRect();
-if (!p) return;
-applyButtonCoords(p.bLeft, p.bTop);
-b.style.cursor = 'grabbing';
-dragState = {
-pointerId: e.pointerId,
-startX: e.clientX,
-startY: e.clientY,
-originBLeft: p.bLeft,
-originBTop: p.bTop,
-bw: p.bw,
-bh: p.bh,
-moved: false
-};
-try { b.setPointerCapture(e.pointerId); } catch (_) {}
-}, true);
-
-b.addEventListener('pointermove', (e) => {
-if (!dragState || e.pointerId !== dragState.pointerId) return;
-e.preventDefault();
-e.stopPropagation();
-const dx = e.clientX - dragState.startX;
-const dy = e.clientY - dragState.startY;
-if (!dragState.moved && Math.hypot(dx, dy) > 4) dragState.moved = true;
-if (dragState.moved) {
-const maxBLeft = Math.max(0, window.innerWidth - dragState.bw);
-const maxBTop = Math.max(0, window.innerHeight - dragState.bh);
-const nextBLeft = Math.min(maxBLeft, Math.max(0, dragState.originBLeft + dx));
-const nextBTop = Math.min(maxBTop, Math.max(0, dragState.originBTop + dy));
-applyButtonCoords(nextBLeft, nextBTop);
-}
-}, true);
-
-const finishDrag = (e) => {
-if (!dragState || e.pointerId !== dragState.pointerId) return;
-e.preventDefault();
-e.stopPropagation();
-b.style.cursor = 'grab';
-if (dragState.moved) {
-suppressTap = true;
-writeSavedPos(D2ED_SYS_POS_KEY, b);
-setTimeout(() => { suppressTap = false; }, 60);
-}
-try { b.releasePointerCapture(e.pointerId); } catch (_) {}
-dragState = null;
-};
-
-b.addEventListener('pointerup', finishDrag, true);
-b.addEventListener('pointercancel', finishDrag, true);
-
-b.addEventListener('click', (e) => {
-e.preventDefault();
-e.stopPropagation();
-if (suppressTap) return;
-d2edTogglePanel();
-});
-}
-
-function d2edPlaceButton() {
-const b = D2ED.button;
-if (!b) return;
-const hidden = !!D2ED.panel || !!D2EC.overlay || !!D2IE.overlay;
-b.style.display = hidden ? 'none' : 'block';
-if (!hidden) {
-const p = getButtonRect();
-if (p) applyButtonCoords(p.bLeft, p.bTop);
-}
-requestAnimationFrame(d2edPlaceButton);
-}
-
-async function d2edLoadRemoteScript(url, label) {
-const cleanUrl = String(url || '').trim();
-if (!/^https?:\/\//i.test(cleanUrl)) return false;
-const target = `${cleanUrl}${cleanUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
-try {
-const res = await fetch(target, { cache: 'no-store' });
-if (!res.ok) throw new Error('HTTP ' + res.status);
-const code = await res.text();
-eval(code);
-console.log(`[大神系統] ${label} 已載入`);
-return true;
-} catch (err) {
-console.warn(`[大神系統] ${label} 載入失敗：`, err);
-return false;
-}
-}
-
-async function d2edInstall() {
-D2ED.el = d2edEl;
-D2ED.render = d2edRender;
-D2ED.toast = d2edToast;
-D2ED.inRun = d2edInRun;
-D2ED.readSave = d2edReadSave;
-D2ED.syncLinkedState = d2edSyncLinkedState;
+function d2edInstall() {
 window.__D2ED = D2ED;
+if (!D2ZH_ONLINE) {
+D2ED.forge = { game: D2GAME };
 d2edBuildInstall();
 d2ecWorldInstall();
 d2gameInstall();
-
+d2edKeepLeaderboardOff();
+d2lootInstall();
+}
 const rawGet = WeakMap.prototype.get;
-WeakMap.prototype.get = function (key) {
+if (!D2ZH_ONLINE) WeakMap.prototype.get = function (key) {
 const v = rawGet.call(this, key);
-if (v && key && typeof key === 'object' && key.mastery && key.cls && key.weaponDamage !== undefined && typeof v.crit === 'number') {
+// 角色畫面（C）會拿人物的暫時複本算數值，也會走到這裡：一局裡只認這一局的人物，不然修改會改到複本上（生命等數值沒變到）
+const livePlayer = D2GAME.game && D2GAME.game.world && D2GAME.game.world.player;
+if (v && key && typeof key === 'object' && key.mastery && key.cls && key.weaponDamage !== undefined && typeof v.crit === 'number' && (!livePlayer || livePlayer === key)) {
 if (D2ED.player !== key) d2edKeepSchedule(key);
 D2ED.player = key;
 D2ED.extras = v;
 }
-if (key && typeof key === 'object' && key !== D2ED.world && Array.isArray(key.pickups) && key.player && key.stage) {
-D2ED.world = key;
-}
+// 遊戲也拿「這一輪的世界」（地上物品 pickups、舞台 stage）當 WeakMap 的鍵：記下來給小地圖標記任務道具用
+if (key && typeof key === 'object' && key !== D2ED.world && Array.isArray(key.pickups) && key.player && key.stage) { D2ED.world = key; d2lootWrap(key); }
 return v;
 };
-
-D2ED.mod.registerSection(d2edTowerSection);
-D2ED.mod.registerSection(d2edForgingSection);
-D2ED.mod.registerSection(d2edGambleSection);
-D2ED.mod.registerSection(d2edSpeedSection);
-if (D2ED.panel && typeof d2edRender === 'function') d2edRender();
-D2ED.forge = { game: D2GAME, show: d2ieShow, entries: d2ieEntries, select: d2ieSelect, lines: d2ieAnvilLines };
-d2edKeepLeaderboardOff();
-
-await d2edLoadRemoteScript(D2ED_TEMPER_DICT_URL, 'temper-dict.js');
-
 const style = document.createElement('style');
 style.textContent = `
-.d2ed-top-btn { position: fixed; top: 12px; z-index: 2147483646; display: block; height: 24px; padding: 0 8px;
-background: linear-gradient(180deg, #3a2e1c, #1a140c); border: 1px solid #8f743e; border-radius: 4px;
-color: #e8dcc0; text-shadow: 1px 1px 0 #000, -1px 0 #000, 0 -1px #000, 0 0 3px #000;
-box-shadow: 0 3px 8px rgba(0, 0, 0, .55); cursor: grab; font: bold 10px ${UI_FONT}; letter-spacing: 0.5px; white-space: nowrap;
-touch-action: none; user-select: none; -webkit-user-select: none; }
-.d2ed-top-btn:hover { color: #fff; border-color: #f0c94a; }
+/* 書籤的按鈕用遊戲自己的 D2 石質按鈕圖（--d2-button／--d2-button-down，遊戲載入 D2 素材後才有；沒有時退回漸層） */
+#d2ed-btn, #d2pad-btn, #d2-language-switch button {
+background: var(--d2-button, linear-gradient(180deg, #3a2e1c, #1a140c)) center / 100% 100% no-repeat; border: 0; border-radius: 0; box-shadow: none;
+color: #e8dcc0; text-shadow: 1px 1px 0 #000, -1px 0 #000, 0 -1px #000, 0 0 3px #000; cursor: pointer; }
+#d2ed-btn:hover, #d2pad-btn:hover, #d2-language-switch button:hover { color: #fff; }
+#d2ed-btn:active, #d2pad-btn:active, #d2-language-switch button:active, #d2-language-switch button.active {
+background-image: var(--d2-button-down, linear-gradient(180deg, #1a140c, #3a2e1c)); }
+#d2ed-btn:active, #d2pad-btn:active { padding-top: 2px; }
+#d2ed-btn { position: fixed; z-index: 2147483647; display: block; min-width: 85px; padding: 0; margin: 0;
+display: flex; align-items: center; justify-content: center; gap: 5px; height: 28px; padding: 0 12px 0 8px; font: bold 12px ${D2ZH_FONT}; letter-spacing: 3px; white-space: nowrap; touch-action: none; user-select: none; -webkit-user-select: none; }
+#d2-language-switch { align-items: center; font-size: 14px; }
+#d2-language-switch .d2ed-lang-label { padding: 0 6px; color: #c7a45f; font-size: 13px; white-space: nowrap; text-shadow: 1px 1px 0 #000, 0 0 3px #000; }
 #d2ed-overlay { position: fixed; inset: 0; z-index: 2147483647; display: grid; grid-template-rows: minmax(0, 1fr); place-items: center; padding: 12px;
-background: rgba(0,0,0,.6); font: 14px/1.5 ${UI_FONT}; color: #e8e2d0; }
-#d2ed-overlay .d2ed-card { position: relative; width: min(560px, 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column;
+background: rgba(0,0,0,.6); font: 14px/1.5 ${D2ZH_FONT}; color: #e8e2d0; }
+#d2ed-overlay .d2ed-card { width: min(560px, 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column;   /* 不用 100vh：手機有網址列時 100vh 比看得到的畫面高，× 和「知道了」會被推到畫面外 */
 background: linear-gradient(180deg, #221a12, #120d08); border: 2px solid #8f743e; border-radius: 8px; box-shadow: 0 10px 40px #000; }
 #d2ed-overlay .d2ed-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px; border-bottom: 1px solid #4a3418; }
 #d2ed-overlay .d2ed-head b { color: #f0c94a; font-size: 18px; white-space: nowrap; }
@@ -2408,11 +1881,12 @@ background: linear-gradient(180deg, #221a12, #120d08); border: 2px solid #8f743e
 #d2ed-overlay .d2ed-note { margin: 4px 0; color: #a39a82; font-size: 12px; }
 #d2ed-overlay .d2ed-keep { display: flex; align-items: center; justify-content: flex-start; gap: 6px; margin: 8px 0 0; color: #e8dcc0; font-size: 13px; cursor: pointer; }
 #d2ed-overlay .d2ed-keeprow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; }
+#d2ed-overlay .d2ed-keeprow .d2ed-keep { margin: 0; }
 #d2ed-overlay .d2ed-presets { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 #d2ed-overlay .d2ed-presets > div { display: flex; align-items: center; gap: 6px; }
 #d2ed-overlay .d2ed-presets button { flex: none; padding: 3px 8px; font-size: 13px; }
-#d2ed-overlay select.d2ed-preset { flex: 1; min-width: 0; padding: 4px 6px; color: #f3e3b0; background: #000; border: 1px solid #5a4a2a; border-radius: 4px; font: 13px ${UI_FONT}; }
-#d2ed-overlay input.d2ed-preset-name { flex: 1; min-width: 0; width: auto; font: 13px ${UI_FONT}; }
+#d2ed-overlay select.d2ed-preset { flex: 1; min-width: 0; padding: 4px 6px; color: #f3e3b0; background: #000; border: 1px solid #5a4a2a; border-radius: 4px; font: 13px ${D2ZH_FONT}; }
+#d2ed-overlay input.d2ed-preset-name { flex: 1; min-width: 0; width: auto; font: 13px ${D2ZH_FONT}; }
 #d2ed-overlay .d2ed-keep input { flex: none; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: #c7a45f; cursor: pointer; }
 #d2ed-overlay .d2ed-attrs { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px; margin: 6px 0; }
 #d2ed-overlay .d2ed-attr { display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: rgba(0,0,0,.35); border: 1px solid #2e2216; border-radius: 6px; }
@@ -2427,18 +1901,20 @@ background: linear-gradient(180deg, #221a12, #120d08); border: 2px solid #8f743e
 #d2ed-overlay button:not(.d2ed-x) { padding: 4px 12px; cursor: pointer; color: #f3e3b0; background: #2c2014; border: 1px solid #8f743e; border-radius: 4px; font: inherit; }
 #d2ed-overlay button.d2ed-main { color: #17120b; background: #c7a45f; font-weight: bold; }
 #d2ed-overlay .d2ed-row { display: flex; gap: 8px; margin-top: 8px; }
+#d2ed-overlay .d2ed-card { position: relative; }
 #d2ed-overlay .d2ed-modal { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.75); border-radius: 6px; }
 #d2ed-overlay .d2ed-modal-box { width: min(420px, 100%); padding: 16px 18px; background: linear-gradient(180deg, #2a1610, #140a06); border: 2px solid #b8402e; border-radius: 8px; box-shadow: 0 8px 30px #000; }
 #d2ed-overlay .d2ed-modal-box b { display: block; margin-bottom: 8px; color: #ff8a66; font-size: 18px; }
 #d2ed-overlay .d2ed-modal-box ul { margin: 6px 0; padding-left: 20px; color: #d8d0c0; }
+#d2ed-overlay .d2ed-warn { margin: 8px 0 0; color: #ffb080; font-size: 13px; }
 #d2ed-overlay button:disabled { opacity: .45; cursor: not-allowed; }
-#d2ec-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; flex-direction: column; background: #120d08; font: 14px/1.4 ${UI_FONT}; color: #e8e2d0; }
+#d2ec-overlay { position: fixed; inset: 0; z-index: 2147483647; display: flex; flex-direction: column; background: #120d08; font: 14px/1.4 ${D2ZH_FONT}; color: #e8e2d0; }
 #d2ec-overlay button { padding: 4px 12px; cursor: pointer; color: #f3e3b0; background: #2c2014; border: 1px solid #8f743e; border-radius: 4px; font: inherit; }
-#d2ec-overlay input, #d2ec-overlay select { padding: 4px 6px; color: #f3e3b0; background: #000; border: 1px solid #5a4a2a; border-radius: 4px; font: 14px ${UI_FONT}; }
+#d2ec-overlay input, #d2ec-overlay select { padding: 4px 6px; color: #f3e3b0; background: #000; border: 1px solid #5a4a2a; border-radius: 4px; font: 14px ${D2ZH_FONT}; }
 #d2ec-overlay .d2ec-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid #4a3418; }
 #d2ec-overlay .d2ec-head b { color: #f0c94a; font-size: 17px; white-space: nowrap; }
 #d2ec-overlay .d2ec-search { flex: 1; min-width: 0; font-size: 15px; }
-#d2ec-overlay .d2ec-pick, #d2ec-overlay .d2ec-grow { flex: none; }
+#d2ec-overlay .d2ec-pick { flex: none; white-space: nowrap; }
 #d2ec-overlay .d2ec-grow { flex: 1; }
 #d2ec-overlay button.d2ec-x { flex: none; padding: 0 6px; background: none; border: 0; color: #d8d0c0; font-size: 26px; line-height: 1; }
 #d2ec-overlay .d2ec-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 2fr) 5fr; }
@@ -2452,6 +1928,7 @@ background: linear-gradient(180deg, #221a12, #120d08); border: 2px solid #8f743e
 #d2ec-overlay small { display: block; color: #a89a7c; font-size: 12px; }
 #d2ec-overlay .d2ec-r-unique, #d2ec-overlay .d2ec-r-runeword { color: #d9c27e; }
 #d2ec-overlay .d2ec-r-set { color: #4bd04b; }
+#d2ec-overlay .d2ec-r-crafted { color: #ffa800; }
 #d2ec-overlay .d2ec-r-rare { color: #ffe86a; }
 #d2ec-overlay .d2ec-r-magic { color: #8f9cff; }
 #d2ec-overlay .d2ec-title { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
@@ -2491,30 +1968,376 @@ background-image: linear-gradient(#2e2216 1px, transparent 1px), linear-gradient
 #d2ec-overlay .d2ec-modal-box p { margin: 0 0 12px; }
 @media (max-width: 620px) { #d2ec-overlay .d2ec-main { grid-template-columns: 1fr; grid-template-rows: minmax(70px, 2fr) 5fr; } #d2ec-overlay .d2ec-results { border-right: 0; border-bottom: 1px solid #4a3418; } }
 `;
+style.textContent += `
+#d2ed-btn, #d2ed-btn:hover, #d2ed-btn:active { color: #e6fbff; border: 1px solid #35e0ff; border-radius: 7px; padding-top: 0;
+background: linear-gradient(135deg, rgba(8,22,40,.96), rgba(18,12,48,.96)); text-shadow: 0 0 8px #35e0ff;
+box-shadow: 0 0 10px rgba(53,224,255,.55), inset 0 0 12px rgba(53,224,255,.25); cursor: grab; }
+#d2ed-btn:hover { border-color: #9af0ff; box-shadow: 0 0 18px rgba(53,224,255,.9), inset 0 0 16px rgba(120,90,255,.45); }
+#d2ed-btn:active { cursor: grabbing; }
+#d2ed-btn svg { width: 17px; height: 17px; flex: none; filter: drop-shadow(0 0 3px #35e0ff); pointer-events: none; }
+#d2ed-btn svg .core { animation: d2ed-pulse 2s ease-in-out infinite; }
+@keyframes d2ed-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { #d2ed-btn svg .core { animation: none; } }
+`;
 document.head.append(style);
-
-D2ED.button = d2edEl('button', { id: 'd2ed-btn', class: 'd2ed-top-btn', type: 'button' }, '大神系統');
-d2edSyncLinkedState();
-document.body.append(D2ED.button);
-
-attachButtonDraggable();
-
-for (const type of ['mousedown', 'mouseup', 'touchstart', 'touchend']) {
-window.addEventListener(type, e => {
-if (e.target instanceof Element && (e.target.closest('.d2ed-top-btn') || e.target.closest('#d2ed-overlay') || e.target.closest('#d2ec-overlay'))) {
-e.stopImmediatePropagation();
+d2edMakeButton();
 }
+// ====== 可拖曳、固定在最上層的按鈕 ======
+function d2edMakeButton() {
+const POS_KEY = 'd2zh:editButtonPos';
+const b = D2ED.button = d2edEl('button', { id: 'd2ed-btn', type: 'button', title: '點一下開啟；按住拖曳可移動', 'aria-label': '大賢者' });
+b.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="#35e0ff" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M16 2.5 27.7 9.25v13.5L16 29.5 4.3 22.75V9.25Z"/><path d="M7.5 16c2.4-3.8 5.2-5.7 8.5-5.7s6.100 1.900 8.500 5.700c-2.400 3.800-5.200 5.700-8.500 5.700S9.900 19.800 7.500 16Z"/><circle class="core" cx="16" cy="16" r="3" fill="#9af0ff" stroke="none"/><path d="M16 2.500v4.500M16 25v4.500"/></svg><span>大賢者</span>';
+document.body.append(b);
+let pos = null, drag = null, dragged = false;
+try { const v = JSON.parse(localStorage.getItem(POS_KEY)); if (v && Number.isFinite(v.x) && Number.isFinite(v.y)) pos = v; } catch (_) {}
+// 只限制顯示位置，保留玩家選的座標（視窗放大後回到原處）
+const place = () => {
+const w = b.offsetWidth || 85, h = b.offsetHeight || 28;
+const p = pos || { x: innerWidth - w - 12, y: 12 };
+b.style.left = Math.max(0, Math.min(innerWidth - w, p.x)) + 'px';
+b.style.top = Math.max(0, Math.min(innerHeight - h, p.y)) + 'px';
+};
+const open = () => { d2edOpen(); d2edRehome(); };
+const handle = e => {
+if (e.type === 'pointerdown' && e.button === 0) {
+const r = b.getBoundingClientRect();
+dragged = false;
+drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: r.left, y: r.top };
+try { b.setPointerCapture(e.pointerId); } catch (_) {}
+} else if (e.type === 'pointermove' && drag && e.pointerId === drag.id) {
+const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+if (!dragged && Math.hypot(dx, dy) < 6) return;
+dragged = true;
+pos = { x: drag.x + dx, y: drag.y + dy };
+place();
+} else if ((e.type === 'pointerup' || e.type === 'pointercancel') && drag && e.pointerId === drag.id) {
+drag = null;
+if (dragged) {
+pos = { x: parseFloat(b.style.left), y: parseFloat(b.style.top) };
+try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (_) {}
+}
+}
+};
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click', 'touchstart', 'touchend']) {
+window.addEventListener(type, e => {
+if (!(e.target instanceof Element)) return;
+const onButton = !!e.target.closest('#d2ed-btn');
+if (!onButton && !e.target.closest('#d2ed-overlay') && !e.target.closest('#d2ec-overlay')) return;
+if (onButton) handle(e);
+if (type === 'click') {
+if (!onButton) return;
+e.preventDefault(); e.stopImmediatePropagation();
+b.blur();   // 避免遊戲中按空白鍵又打開面板
+if (dragged && e.detail !== 0) dragged = false; else open();
+return;
+}
+e.stopImmediatePropagation();
 }, true);
 }
+// 全螢幕時只有全螢幕元素裡的東西看得到
+function d2edRehome() {
+const fs = document.fullscreenElement;
+const home = fs && !/^(CANVAS|VIDEO|IFRAME|IMG)$/.test(fs.tagName) && fs !== document.documentElement ? fs : document.body;
+for (const el of [b, D2ED.panel, document.getElementById('d2ec-overlay')]) if (el && el.parentNode !== home) home.append(el);
+place();
+}
+addEventListener('resize', place);
+document.addEventListener('fullscreenchange', d2edRehome);
+setInterval(() => { if (!b.isConnected) d2edRehome(); }, 1000);
+place();
+};
+// ====== 加速助手（依 v1加速助手 改寫，直接內建） ======
+// 時間掛鉤只裝一次：關閉時若直接換回原本的 rAF，遊戲時間會倒退而卡住，所以改成 1 倍速直通
+const D2SPD = { speed: 1, real: null, virt: null, raf: null, native: null };
+function d2spdHook() {
+if (D2SPD.raf) return;
+D2SPD.native = window.requestAnimationFrame;
+D2SPD.real = D2SPD.virt = null;
+D2SPD.raf = D2SPD.native;
+window.requestAnimationFrame = callback => D2SPD.native.call(window, ts => {
+if (D2SPD.real === null) D2SPD.real = D2SPD.virt = ts;
+else if (ts > D2SPD.real) { D2SPD.virt += (ts - D2SPD.real) * D2SPD.speed; D2SPD.real = ts; }
+callback(D2SPD.virt);
+});
+D2SPD.raf = window.requestAnimationFrame;
+}
+function d2spdStart() {
+const MIN = 1, MAX = 3, STEP = 0.25;
+let isProtected = false, before = 1, timer = null, alive = true;
+d2spdHook();
+const el = d2edEl('div', { id: 'd2-speed-panel' });
+const val = d2edEl('b', {}), status = d2edEl('small', {});
+const update = () => {
+val.textContent = D2SPD.speed.toFixed(2) + 'x';
+status.textContent = isProtected ? '429 限流，暫時降為 1x' : '存檔監控中';
+el.classList.toggle('warn', isProtected);
+};
+const set = (v, fromProtection) => {
+D2SPD.speed = Math.min(MAX, Math.max(MIN, Math.round(v * 100) / 100));
+if (!fromProtection) { isProtected = false; clearTimeout(timer); }
+window.__D2_CURRENT_SPEED__ = D2SPD.speed;
+window.dispatchEvent(new CustomEvent('d2:speed-change', { detail: { speed: D2SPD.speed, isProtected } }));
+update();
+};
+const protect = () => {
+if (!alive) return;
+if (!isProtected) before = D2SPD.speed;
+isProtected = true;
+set(1, true);
+clearTimeout(timer);
+timer = setTimeout(() => set(before), 15000);
+};
+const prevFetch = window.fetch;
+const myFetch = async function (...args) {
+const response = await prevFetch.apply(window, args);
+const url = String((args[0] && args[0].url) || args[0] || '');
+if (alive && url.includes('/api/save') && response.status === 429) protect();
+return response;
+};
+window.fetch = myFetch;
+const XP = XMLHttpRequest.prototype, prevOpen = XP.open, prevSend = XP.send;
+const myOpen = function (method, url, ...rest) { this._d2spdUrl = String(url || ''); return prevOpen.call(this, method, url, ...rest); };
+const mySend = function (...args) {
+this.addEventListener('load', () => { if (String(this._d2spdUrl).includes('/api/save') && this.status === 429) protect(); });
+return prevSend.apply(this, args);
+};
+XP.open = myOpen; XP.send = mySend;
+const button = (text, onclick) => d2edEl('button', { type: 'button', onclick: e => { e.stopPropagation(); onclick(); e.currentTarget && e.currentTarget.blur(); } }, text);
+el.append(d2edEl('span', {}, '⚡ 加速'), button('−', () => set(D2SPD.speed - STEP)), val, button('＋', () => set(D2SPD.speed + STEP)), button('1x', () => set(1)), status);
+let drag = null;
+el.addEventListener('pointerdown', e => {
+e.stopPropagation();
+if (e.target.closest('button')) return;
+const r = el.getBoundingClientRect();
+drag = { x: e.clientX - r.left, y: e.clientY - r.top };
+try { el.setPointerCapture(e.pointerId); } catch (_) {}
+});
+el.addEventListener('pointermove', e => {
+if (!drag) return;
+el.style.left = Math.max(0, Math.min(innerWidth - el.offsetWidth, e.clientX - drag.x)) + 'px';
+el.style.top = Math.max(0, Math.min(innerHeight - el.offsetHeight, e.clientY - drag.y)) + 'px';
+});
+el.addEventListener('pointerup', () => { drag = null; });
+el.addEventListener('pointercancel', () => { drag = null; });
+for (const type of ['mousedown', 'mouseup', 'click', 'touchstart', 'touchend']) el.addEventListener(type, e => e.stopPropagation());
+document.body.append(el);
+set(1);
+return { stop() {
+alive = false;
+clearTimeout(timer);
+D2SPD.speed = 1;
+window.__D2_CURRENT_SPEED__ = 1;
+if (window.fetch === myFetch) window.fetch = prevFetch;
+if (XP.open === myOpen) XP.open = prevOpen;
+if (XP.send === mySend) XP.send = prevSend;
+// 從沒加速過（時間沒有超前）才能安全地把 rAF 換回去
+if (D2SPD.virt === D2SPD.real && window.requestAnimationFrame === D2SPD.raf) { window.requestAnimationFrame = D2SPD.native; D2SPD.raf = null; }
+el.remove();
+} };
+}
 
-requestAnimationFrame(() => {
-initDefaultPositions();
-d2edPlaceButton();
+// ====== 外掛助手（開啟時下載最新版，關閉時移除） ======
+const D2HELP_BASE = 'https://raw.githubusercontent.com/jogafa1456/BAD_D2/refs/heads/main/';
+const D2HELP = [
+{ id: 'tower', name: '爬塔助手', file: 'Auto.js', panel: 'ac-wrap' },
+{ id: 'forge', name: '淬鍊助手', file: 'Forging.js', panel: 'ds-temper-helper' },
+{ id: 'gamble', name: '賭博助手', file: 'du_bo.js', panel: 'd2s-gamble-helper-v4' },
+{ id: 'speed', name: '加速助手', start: d2spdStart, panel: 'd2-speed-panel' },
+];
+const D2HELP_RUN = {}, D2HELP_BUSY = new Set();
+async function d2helpFetch(file) {
+const r = await fetch(D2HELP_BASE + file, { cache: 'no-store' });
+if (!r.ok) throw new Error('下載失敗 HTTP ' + r.status);
+// 拿掉作者寫死在腳本裡的 Telegram 權杖和聊天 ID
+return (await r.text()).replace(/(\|\|\s*)'\d{6,}:[\w-]{30,}'/g, "$1''").replace(/(ds_tg_chatid'\)\s*\|\|\s*)'-?\d+'/g, "$1''");
+}
+// 讓腳本透過代理操作頁面，記下它裝了什麼，關閉時逐一復原
+function d2helpSandbox() {
+const run = { alive: true };
+const undo = [], timers = new Set(), made = [];
+const touched = new Map();
+const remember = (target, key) => {
+let keys = touched.get(target);
+if (!keys) touched.set(target, keys = new Set());
+if (keys.has(key)) return;
+keys.add(key);
+const old = Object.getOwnPropertyDescriptor(target, key);
+undo.push(() => { if (old) Object.defineProperty(target, key, old); else delete target[key]; });
+};
+const gate = fn => typeof fn === 'function' ? function () { if (run.alive) return fn.apply(this, arguments); } : () => {};
+const later = (fn, ms, ...a) => { const t = window.setTimeout(gate(fn), ms, ...a); timers.add(t); return t; };
+const every = (fn, ms, ...a) => { const t = window.setInterval(gate(fn), ms, ...a); timers.add(t); return t; };
+const frame = fn => window.requestAnimationFrame(gate(fn));
+const listen = target => (type, fn, opt) => { target.addEventListener(type, fn, opt); undo.push(() => target.removeEventListener(type, fn, opt)); };
+class Observer extends window.MutationObserver {
+constructor(fn) { super(gate(fn)); undo.push(() => this.disconnect()); }
+}
+const wrap = (target, extra) => new Proxy(target, {
+get(t, key) {
+if (Object.prototype.hasOwnProperty.call(extra, key)) return extra[key]();
+const v = Reflect.get(t, key);
+return typeof v === 'function' && !v.prototype ? v.bind(t) : v;
+},
+set(t, key, value) { remember(t, key); return Reflect.set(t, key, value); },
+defineProperty(t, key, desc) { remember(t, key); return Reflect.defineProperty(t, key, desc); },
 });
-window.addEventListener('resize', () => {
-initDefaultPositions();
+const doc = wrap(document, {
+addEventListener: () => listen(document),
+createElement: () => (...a) => { const el = document.createElement(...a); made.push(el); return el; },
 });
+const win = wrap(window, {
+window: () => win, self: () => win, document: () => doc,
+addEventListener: () => listen(window),
+setTimeout: () => later, setInterval: () => every, requestAnimationFrame: () => frame,
+d2Game: () => window.d2Game || D2GAME.game || undefined,
+});
+const RealWeakMap = window.WeakMap;
+const FakeWeakMap = function (init) { return new RealWeakMap(init); };
+FakeWeakMap.prototype = new Proxy(RealWeakMap.prototype, {
+set(proto, key, value) {
+const orig = proto[key];
+const hooked = function () { return (run.alive ? value : orig).apply(this, arguments); };
+proto[key] = hooked;
+undo.push(() => { if (proto[key] === hooked) proto[key] = orig; });
+return true;
+},
+});
+run.globals = { window: win, self: win, document: doc, setTimeout: later, setInterval: every, requestAnimationFrame: frame,
+addEventListener: listen(window), MutationObserver: Observer, WeakMap: FakeWeakMap };
+run.stop = () => {
+run.alive = false;
+for (const t of timers) { window.clearTimeout(t); window.clearInterval(t); }
+for (const fn of undo.reverse()) { try { fn(); } catch (e) { console.warn('[大賢者] 復原失敗', e); } }
+for (const el of made) el.remove();
+};
+return run;
+}
+// 腳本改到遊戲本身的部分
+function d2helpGameRestore(id) {
+const proto = D2GAME.proto, game = D2GAME.game;
+if (id === 'tower') {
+for (const w of new Set([window.__acLiveWorld, game && game.world, D2ED.world])) {
+if (w && w.__acOL) { w.loot = w.__acOL; delete w.__acOL; }
+}
+const tk = game && game.app && game.app.ticker;
+if (tk && tk.__acOrigMax !== undefined) { tk.maxFPS = tk.__acOrigMax; tk.minFPS = tk.__acOrigMin; delete tk.__acOrigMax; delete tk.__acOrigMin; }
+}
+const run = D2HELP_RUN[id];
+if (id === 'forge' && run) {
+if (proto && run.forgeTry) { proto.forgeTry = run.forgeTry; delete proto.__dsForceTemperPatched; }
+if (game && game.__dsActHooked) { delete game.forgeActions; delete game.__dsActHooked; }
+}
+}
+function d2helpStop(id) {
+const run = D2HELP_RUN[id];
+if (!run) return;
+try { d2helpGameRestore(id); } catch (e) { console.warn('[大賢者] 復原失敗', e); }
+run.stop();
+delete D2HELP_RUN[id];
+}
+async function d2helpStart(helper) {
+if (D2HELP_BUSY.has(helper.id)) return false;
+if (D2HELP_RUN[helper.id] && document.getElementById(helper.panel)) { d2edToast(helper.name + '已經開啟'); return false; }
+D2HELP_BUSY.add(helper.id);
+try {
+if (helper.start) {
+if (!d2edUnlocked()) return false;
+d2helpStop(helper.id);
+D2HELP_RUN[helper.id] = helper.start();
+return true;
+}
+const code = await d2helpFetch(helper.file);
+if (!d2edUnlocked()) return false;
+d2helpStop(helper.id);
+const run = d2helpSandbox();
+run.forgeTry = D2GAME.proto && D2GAME.proto.forgeTry;
+D2HELP_RUN[helper.id] = run;
+new Function(...Object.keys(run.globals), code)(...Object.values(run.globals));
+return true;
+} catch (e) {
+d2helpStop(helper.id);
+alert(helper.name + '載入失敗：' + (e && e.message || e));
+return false;
+} finally { D2HELP_BUSY.delete(helper.id); }
+}
+function d2helpSection() {
+const box = d2edEl('section', { class: 'd2ed-sec' }, );
+for (const h of D2HELP) {
+const on = !!D2HELP_RUN[h.id];
+box.append(d2edEl('div', { class: 'd2ed-row', style: 'align-items: center' },
+d2edEl('b', { style: 'flex: 1' }, h.name),
+d2edEl('span', { class: 'd2ed-note' }, on ? '目前：開啟' : '目前：關閉'),
+d2edEl('button', { type: 'button', class: 'd2ed-main', onclick: async e => {
+e.target.disabled = true; e.target.textContent = '載入中…';
+const ok = await d2helpStart(h);
+if (!D2ED.panel) return;
+if (ok) { D2ED.panel.remove(); D2ED.panel = null; } else d2edRender();
+} }, '開啟'),
+d2edEl('button', { type: 'button', onclick: () => { d2helpStop(h.id); d2edRender(); d2edToast(h.name + '已關閉'); } }, '關閉')));
+}
+return box;
+}
+// 字典：啟動大賢者時自動載入，沒有開關
+function d2helpDictionary() {
+d2helpFetch('dictionary.js').then(code => new Function(code)()).catch(e => console.warn('[大賢者] 字典載入失敗', e));
+}
+
+// ====== 科技風外觀（跟「大賢者」按鈕一致） ======
+function d2edTheme() {
+const style = document.createElement('style');
+style.textContent = `
+#d2ed-overlay, #d2ec-overlay, #d2-speed-panel { color: #d9f6ff; }
+#d2ed-overlay { padding: 8px; font-size: 13px; }
+#d2ed-overlay .d2ed-card, #d2ed-overlay .d2ed-modal-box, #d2ec-overlay .d2ec-modal-box, #d2-speed-panel {
+background: linear-gradient(135deg, rgba(8,22,40,.97), rgba(18,12,48,.97)); border: 1px solid #35e0ff; border-radius: 9px;
+box-shadow: 0 0 12px rgba(53,224,255,.45), inset 0 0 14px rgba(53,224,255,.14); }
+#d2ed-overlay .d2ed-card { width: min(370px, 100%); }
+#d2ed-overlay .d2ed-head { gap: 4px 8px; padding: 7px 10px; border-color: rgba(53,224,255,.3); }
+#d2ed-overlay .d2ed-head b { color: #e6fbff; font-size: 15px; letter-spacing: 3px; text-shadow: 0 0 8px #35e0ff; }
+#d2ed-overlay .d2ed-ver { color: #9af0ff; border-color: rgba(53,224,255,.55); font-size: 11px; line-height: 16px; }
+#d2ed-overlay .d2ed-msg { min-width: 0; color: #8dffcf; font-size: 12px; }
+#d2ed-overlay .d2ed-x, #d2ec-overlay button.d2ec-x { color: #9af0ff; }
+#d2ed-overlay .d2ed-body { padding: 4px 10px 10px; overflow-x: hidden; }
+#d2ed-overlay h3 { flex-wrap: wrap; margin: 8px 0 4px; color: #7fe9ff; font-size: 13px; }
+#d2ed-overlay h3 button { font-size: 11px !important; }
+#d2ed-overlay .d2ed-row { flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+#d2ed-overlay .d2ed-note { color: #8fb6c9; font-size: 11px; line-height: 1.45; }
+#d2ed-overlay small { color: #7fa3b8; }
+#d2ed-overlay button:not(.d2ed-x), #d2ec-overlay button:not(.d2ec-x):not(.d2ec-slot):not(.d2ec-result), #d2-speed-panel button {
+padding: 3px 9px; font-size: 12px; line-height: 1.5; color: #e6fbff; text-shadow: 0 0 6px rgba(53,224,255,.8);
+background: linear-gradient(135deg, rgba(14,42,70,.95), rgba(34,24,80,.95)); border: 1px solid rgba(53,224,255,.6); border-radius: 6px;
+box-shadow: inset 0 0 8px rgba(53,224,255,.18); cursor: pointer; }
+#d2ed-overlay button:not(.d2ed-x):hover, #d2ec-overlay button:not(.d2ec-x):hover, #d2-speed-panel button:hover { border-color: #9af0ff; box-shadow: 0 0 8px rgba(53,224,255,.75), inset 0 0 8px rgba(120,90,255,.4); }
+#d2ed-overlay button.d2ed-main, #d2ec-overlay button.d2ec-ok, #d2ec-overlay .d2ec-tabs button.on {
+color: #fff !important; background: linear-gradient(135deg, #0b5f80, #3a2a9a) !important; border-color: #9af0ff !important; font-weight: bold; }
+#d2ed-overlay button:not(.d2ed-x):disabled { opacity: .4; box-shadow: none; }
+#d2ed-overlay input, #d2ed-overlay select.d2ed-preset, #d2ec-overlay input, #d2ec-overlay select {
+color: #e6fbff; background: rgba(2,10,22,.85); border: 1px solid rgba(53,224,255,.45); border-radius: 5px; }
+#d2ed-overlay input { width: 72px; padding: 2px 5px; font-size: 12px; }
+#d2ed-overlay input.d2ed-preset-name, #d2ed-overlay select.d2ed-preset { width: auto; flex: 1 1 110px; font-size: 12px; }
+#d2ed-overlay .d2ed-keep { align-items: flex-start; font-size: 12px; color: #d9f6ff; }
+#d2ed-overlay .d2ed-keep input { width: 14px; height: 14px; }
+#d2ed-overlay .d2ed-presets > div { flex-wrap: wrap; gap: 5px; }
+#d2ed-overlay .d2ed-attrs, #d2ed-overlay .d2ed-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 5px; }
+#d2ed-overlay .d2ed-attr { flex-wrap: wrap; gap: 4px; padding: 3px 6px; background: rgba(2,10,22,.6); border-color: rgba(53,224,255,.22); }
+#d2ed-overlay .d2ed-attr b { color: #e6fbff; min-width: 100%; }
+#d2ed-overlay label { gap: 5px; }
+#d2ed-overlay label span { min-width: 0; }
+#d2ec-overlay { background: linear-gradient(135deg, #08162a, #120c30); }
+#d2ec-overlay .d2ec-head, #d2ec-overlay .d2ec-results, #d2ec-overlay .d2ec-inv, #d2ec-overlay .d2ec-tabs { border-color: rgba(53,224,255,.3); }
+#d2ec-overlay .d2ec-head b { color: #e6fbff; text-shadow: 0 0 8px #35e0ff; }
+#d2ec-overlay .d2ec-inv, #d2ec-overlay .d2ec-picker, #d2ec-overlay .d2ec-actions { background: #0a1226; }
+#d2-speed-panel { position: fixed; top: 56px; left: 12px; z-index: 2147483647; display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+width: max-content; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 5px 9px; font: 12px/1.4 ${D2ZH_FONT}; cursor: move; user-select: none; touch-action: none; }
+#d2-speed-panel b { min-width: 40px; text-align: center; color: #8dffcf; }
+#d2-speed-panel small { color: #8fb6c9; }
+#d2-speed-panel.warn { border-color: #ff6b81; }
+#d2-speed-panel.warn b, #d2-speed-panel.warn small { color: #ff8a9a; }
+`;
+document.head.append(style);
 }
 
 d2edInstall();
+d2edTheme();
+if (!D2ZH_ONLINE) d2helpDictionary();
 })();
