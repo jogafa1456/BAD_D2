@@ -14,7 +14,7 @@
     }
     D.getElementById('d2safe-wrap')?.remove();
     D.getElementById('d2-speed-panel')?.remove();
-    ['d2-shinra-mode-btn', 'd2-shinra-anchor-btn', 'd2-shinra-tensei-btn'].forEach(id => D.getElementById(id)?.remove());
+    ['d2-shinra-mode-btn', 'd2-shinra-anchor-btn', 'd2-shinra-tensei-btn', 'd2-shinra-cfg-bar'].forEach(id => D.getElementById(id)?.remove());
 
     const skip = new Set([
       'window', 'document', 'self', 'top', 'parent', 'frames', 'location', 'navigator',
@@ -102,11 +102,12 @@
       quiver: { label: '箭袋 / 弩箭 (黃)', t: 'quiver', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v9';
+    const CFG_KEY = 'ac_cfg_v10';
     let saved = null;
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v9') ||
         localStorage.getItem('ac_cfg_v8') ||
         localStorage.getItem('ac_cfg_v7_1') ||
         localStorage.getItem('ac_cfg_v7') ||
@@ -166,11 +167,19 @@
         : { left: 12, top: 12 };
 
     let legacyShinraAuto = false;
-    let legacyShinraMode = 'wave';
+    let legacyShinraMode = 'anchor';
+    let legacyShinraDist = 200;
+    let legacyShinraAngleDeg = 45;
+    let legacyShinraFollow = false;
     try {
       legacyShinraAuto = localStorage.getItem('d2ed:神羅天征Auto') === '1';
       const lm = localStorage.getItem('d2ed:神羅天征Mode');
       if (lm === 'anchor' || lm === 'ring' || lm === 'wave') legacyShinraMode = lm;
+      const ld = Number(localStorage.getItem('d2ed:神羅天征Dist'));
+      if (Number.isFinite(ld) && ld >= 0) legacyShinraDist = Math.round(ld);
+      const la = Number(localStorage.getItem('d2ed:神羅天征AngleDeg'));
+      if (Number.isFinite(la) && la >= 0 && la <= 180) legacyShinraAngleDeg = Math.round(la);
+      legacyShinraFollow = localStorage.getItem('d2ed:神羅天征Follow') === '1';
     } catch (e) {}
 
     const rawScale = Number(saved?.scale);
@@ -198,8 +207,10 @@
       nameKws: [],
       filterGroups: [],
       shinraAuto: false,
-      shinraMode: 'wave',
+      shinraMode: 'anchor',
       shinraAnchorDist: 200,
+      shinraAngleDeg: 45,
+      shinraFollow: false,
       shinraRingRadius: 200,
       shinraWaveBatch: 15
     };
@@ -229,7 +240,9 @@
       filterGroups: initGroups,
       shinraAuto: typeof saved?.shinraAuto === 'boolean' ? saved.shinraAuto : legacyShinraAuto,
       shinraMode: ['anchor', 'ring', 'wave'].includes(saved?.shinraMode) ? saved.shinraMode : legacyShinraMode,
-      shinraAnchorDist: Math.max(0, Math.round((Number(saved?.shinraAnchorDist ?? 200) || 0) / 50) * 50),
+      shinraAnchorDist: Math.max(0, Math.round(Number(saved?.shinraAnchorDist ?? legacyShinraDist) || 0)),
+      shinraAngleDeg: Math.min(180, Math.max(0, Math.round(Number(saved?.shinraAngleDeg ?? legacyShinraAngleDeg) || 45))),
+      shinraFollow: typeof saved?.shinraFollow === 'boolean' ? saved.shinraFollow : legacyShinraFollow,
       shinraRingRadius: Math.max(50, Math.round((Number(saved?.shinraRingRadius ?? 200) || 200))),
       shinraWaveBatch: Math.max(5, Math.round((Number(saved?.shinraWaveBatch ?? 15) || 15) / 5) * 5),
       craft: {
@@ -291,12 +304,17 @@
           shinraAuto: cfg.shinraAuto,
           shinraMode: cfg.shinraMode,
           shinraAnchorDist: cfg.shinraAnchorDist,
+          shinraAngleDeg: cfg.shinraAngleDeg,
+          shinraFollow: cfg.shinraFollow,
           shinraRingRadius: cfg.shinraRingRadius,
           shinraWaveBatch: cfg.shinraWaveBatch,
           craft: cfg.craft
         }));
         localStorage.setItem('d2ed:神羅天征Auto', cfg.shinraAuto ? '1' : '0');
         localStorage.setItem('d2ed:神羅天征Mode', cfg.shinraMode);
+        localStorage.setItem('d2ed:神羅天征Dist', String(cfg.shinraAnchorDist));
+        localStorage.setItem('d2ed:神羅天征AngleDeg', String(cfg.shinraAngleDeg));
+        localStorage.setItem('d2ed:神羅天征Follow', cfg.shinraFollow ? '1' : '0');
       } catch (e) {}
     };
 
@@ -1002,8 +1020,8 @@
       return '';
     };
 
-    // ==================== 神羅天征核心引擎 ====================
-    const SHINRA_ANGLE = 0;
+    // ==================== 神羅天征 V10 核心引擎 (整合 V5 三點定點/層波・變速同步) ====================
+    const SHINRA_BASE_ANGLE = 0;
     const RING_MIN_STEP = 14;
     const WAVE_TIERS = [500, 300, 100];
     const BASE_INTERVAL_MS = 1000;
@@ -1011,7 +1029,7 @@
 
     const shinraState = {
       world: null,
-      anchor: null,
+      anchors: [], // [{ x, y }, { x, y }, { x, y }]
       waveGroups: [],
       waveCursor: 0,
       lastActualGapMs: null,
@@ -1046,22 +1064,47 @@
       return !!w?.player && !D.body.classList.contains('no-run');
     };
 
-    const getSpeedInfo = () => ({ linked: false, speed: 1.0 });
+    const getSpeedInfo = () => {
+      const ctrl = W.__D2_SPEED_CTRL__;
+      if (ctrl && typeof ctrl.getSpeed === 'function') {
+        const spd = Number(ctrl.getSpeed());
+        if (Number.isFinite(spd) && spd > 0) return { linked: true, speed: spd };
+      }
+      const globalSpd = Number(W.__D2_CURRENT_SPEED__);
+      if (Number.isFinite(globalSpd) && globalSpd > 0) {
+        return { linked: true, speed: globalSpd };
+      }
+      const domVal = D.getElementById('d2-spd-val')?.textContent;
+      if (domVal) {
+        const parsed = parseFloat(domVal.replace(/[^\d.]/g, ''));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          return { linked: true, speed: parsed };
+        }
+      }
+      return { linked: false, speed: 1.0 };
+    };
+
     const getPullIntervalMs = () => {
       const { linked, speed } = getSpeedInfo();
       const intervalMs = Math.max(MIN_INTERVAL_MS, Math.round(BASE_INTERVAL_MS / speed));
       return { linked, speed, intervalMs };
     };
 
-    const setShinraAnchor = (dist = cfg.shinraAnchorDist, angle = SHINRA_ANGLE) => {
+    const computeThreeAnchors = (cx, cy, dist = cfg.shinraAnchorDist, angleDeg = cfg.shinraAngleDeg) => {
+      const radOffset = (angleDeg * Math.PI) / 180;
+      const angles = [SHINRA_BASE_ANGLE + radOffset, SHINRA_BASE_ANGLE, SHINRA_BASE_ANGLE - radOffset];
+      return angles.map(ang => ({
+        x: cx + Math.cos(ang) * dist,
+        y: cy + Math.sin(ang) * dist
+      }));
+    };
+
+    const setShinraAnchor = (dist = cfg.shinraAnchorDist, angleDeg = cfg.shinraAngleDeg) => {
       const w = getShinraWorld();
       if (!w?.player) return null;
-      shinraState.anchor = {
-        x: w.player.x + Math.cos(angle) * dist,
-        y: w.player.y + Math.sin(angle) * dist
-      };
+      shinraState.anchors = computeThreeAnchors(w.player.x, w.player.y, dist, angleDeg);
       if (typeof W.__D2ED?.syncLinkedState === 'function') W.__D2ED.syncLinkedState();
-      return shinraState.anchor;
+      return shinraState.anchors;
     };
 
     const resetWaveState = () => {
@@ -1095,11 +1138,11 @@
 
     const pullRingAroundPlayer = (w, radius = cfg.shinraRingRadius) => {
       if (!w?.player || typeof w.player.x !== 'number' || typeof w.player.y !== 'number') {
-        return { pulled: 0, ready: false, lockedNow: false, anchor: shinraState.anchor };
+        return { pulled: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
       }
       const alive = getAliveEnemies(w);
       if (!alive.length) {
-        return { pulled: 0, ready: true, lockedNow: false, anchor: shinraState.anchor };
+        return { pulled: 0, ready: true, lockedNow: false, anchors: shinraState.anchors };
       }
       const cx = w.player.x, cy = w.player.y;
       const circumference = 2 * Math.PI * radius;
@@ -1114,12 +1157,12 @@
         e.x = cx + Math.cos(theta) * r;
         e.y = cy + Math.sin(theta) * r;
       });
-      return { pulled: alive.length, ready: true, lockedNow: false, anchor: { x: cx, y: cy } };
+      return { pulled: alive.length, ready: true, lockedNow: false, anchors: [{ x: cx, y: cy }] };
     };
 
     const pullWaveInward = (w, batchSize = cfg.shinraWaveBatch, tiers = WAVE_TIERS) => {
       if (!w?.player || typeof w.player.x !== 'number' || typeof w.player.y !== 'number') {
-        return { pulled: 0, ready: false, lockedNow: false, anchor: shinraState.anchor };
+        return { pulled: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
       }
       const cx = w.player.x, cy = w.player.y;
       const outerRadius = tiers[0] ?? 500;
@@ -1153,39 +1196,33 @@
         survivingGroups.push({ members: picked, tierIdx: 0, radius: outerRadius, phase });
       }
       shinraState.waveGroups = survivingGroups;
-      return { pulled: trackedSet.size, ready: true, lockedNow: false, anchor: { x: cx, y: cy } };
+      return { pulled: trackedSet.size, ready: true, lockedNow: false, anchors: [{ x: cx, y: cy }] };
     };
 
-    const pullEnemies = (dist = cfg.shinraAnchorDist, angle = SHINRA_ANGLE, forceNewAnchor = false) => {
+    const pullEnemies = (dist = cfg.shinraAnchorDist, angleDeg = cfg.shinraAngleDeg, forceNewAnchor = false) => {
       const w = getShinraWorld();
-      if (!w) return { pulled: 0, ready: false, lockedNow: false, anchor: shinraState.anchor };
+      if (!w) return { pulled: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
       if (cfg.shinraMode === 'ring') return pullRingAroundPlayer(w, cfg.shinraRingRadius);
       if (cfg.shinraMode === 'wave') return pullWaveInward(w, cfg.shinraWaveBatch, WAVE_TIERS);
+
       let lockedNow = false;
-      let cur = shinraState.anchor;
-      if (forceNewAnchor || !cur) {
-        cur = setShinraAnchor(dist, angle);
-        lockedNow = !!cur;
+      let pts = shinraState.anchors;
+      if (cfg.shinraFollow || forceNewAnchor || !pts || pts.length === 0) {
+        pts = setShinraAnchor(dist, angleDeg);
+        lockedNow = !!(pts && pts.length);
       }
-      if (!cur) return { pulled: 0, ready: false, lockedNow: false, anchor: null };
+      if (!pts || !pts.length) return { pulled: 0, ready: false, lockedNow: false, anchors: [] };
+
       let pulled = 0;
+      const count = pts.length;
       for (const e of w.enemies) {
         if (!isAliveEnemy(e)) continue;
-        e.x = cur.x;
-        e.y = cur.y;
+        const target = pts[pulled % count];
+        e.x = target.x;
+        e.y = target.y;
         pulled++;
       }
-      return { pulled, ready: true, lockedNow, anchor: cur };
-    };
-
-    W.__D2MOD_SHINRA_LOADED = true;
-    W.__D2MOD_SHINRA = {
-      version: 'V9-LITE',
-      setAnchor: setShinraAnchor,
-      pullEnemies,
-      resetWaveState,
-      getPullIntervalMs,
-      state: shinraState
+      return { pulled, ready: true, lockedNow, anchors: pts };
     };
 
     // ==================== 建立 UI 面板 ====================
@@ -1235,7 +1272,7 @@
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V9助手';
+    fab.textContent = 'V10助手';
 
     const craftSlotOpts = [
       ['body', '身體護甲'], ['weapon', '武器'], ['shield', '盾牌 / 副手'], ['quiver', '箭袋 / 弩箭'],
@@ -1246,7 +1283,7 @@
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V9爬塔助手</span>' +
+      '<div id="ac-drag"><span>:: V10爬塔助手</span>' +
       '<span style="display:flex;gap:4px;flex-shrink:0;">' +
       '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
       '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
@@ -1320,18 +1357,18 @@
       '<button id="d2-apply-b" class="ac-w" style="padding:9px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14.5px;">套用查詢過濾</button>' +
       '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
 
-      // === 分頁 3：神羅天征 ===
+      // === 分頁 3：神羅天征 (V10 整合 V5 三點定點 / 層波 / 變速同步) ===
       '<div id="ac-mpane-shinra" style="display:none;">' +
       '<div class="ac-box">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
-      '<span style="color:#ffd700;font-weight:bold;">神羅天征（自動吸怪）</span>' +
+      '<span style="color:#ffd700;font-weight:bold;">神羅天征（V10 三點定點 / 變速同步）</span>' +
       '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1000ms</span></div>' +
-      '<div id="sr-status-desc" style="font-size:12px;color:#bbb;margin-bottom:8px;line-height:1.45;">狀態讀取中...</div>' +
+      '<div id="sr-status-desc" style="font-size:12px;color:#bbb;margin-bottom:8px;line-height:1.45;word-break:break-all;">狀態讀取中...</div>' +
       '<div style="display:flex;gap:6px;margin-bottom:8px;">' +
       '<button id="sr-toggle-btn" style="flex:1.2;min-width:0;padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:12.5px;">開啟神羅天征</button>' +
-      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">更新定點座標</button></div>' +
+      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">三點定點並吸怪</button></div>' +
       '<div style="display:flex;gap:5px;">' +
-      '<button class="ac-sr-mode" data-m="anchor">定點模式</button>' +
+      '<button class="ac-sr-mode" data-m="anchor">三點定點</button>' +
       '<button class="ac-sr-mode" data-m="ring">環繞模式</button>' +
       '<button class="ac-sr-mode" data-m="wave">層波模式</button></div>' +
       '</div>' +
@@ -1344,6 +1381,17 @@
       '<button id="sr-dist-dec" class="ac-step-btn">-50</button>' +
       '<span id="sr-dist-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
       '<button id="sr-dist-inc" class="ac-step-btn">+50</button></span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">三點角度 ±° (步進 5)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-ang-dec" class="ac-step-btn">-5°</button>' +
+      '<span id="sr-ang-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">45°</span>' +
+      '<button id="sr-ang-inc" class="ac-step-btn">+5°</button></span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<label class="ac-chk" style="color:#9fd3ff;width:100%;"><input type="checkbox" id="sr-follow-chk" ' + (cfg.shinraFollow ? 'checked' : '') + '> 座標跟隨人物 (關閉則固定原地三點)</label>' +
+      '</div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">環繞距離 (步進 50)</span>' +
@@ -1626,6 +1674,8 @@
     const srStatusDesc = D.getElementById('sr-status-desc');
     const srLinkBadge = D.getElementById('sr-link-badge');
     const srDistVal = D.getElementById('sr-dist-val');
+    const srAngVal = D.getElementById('sr-ang-val');
+    const srFollowChk = D.getElementById('sr-follow-chk');
     const srRingVal = D.getElementById('sr-ring-val');
     const srWaveVal = D.getElementById('sr-wave-val');
     const srFeedback = D.getElementById('sr-feedback');
@@ -1640,29 +1690,34 @@
       srFbTimer = setTimeout(() => { if (srFeedback) srFeedback.textContent = ''; }, 2400);
     };
 
-    const getModeLabel = m => (m === 'ring' ? '環繞模式' : m === 'wave' ? '層波模式' : '定點模式');
+    const getModeLabel = m => (m === 'ring' ? '環繞模式' : m === 'wave' ? '層波模式' : '三點定點');
 
     renderShinraUI = () => {
-      const { intervalMs } = getPullIntervalMs();
+      const { linked, speed, intervalMs } = getPullIntervalMs();
+      const linkText = linked ? `🔗${speed.toFixed(2)}x` : '1.00x';
       const actualText = shinraState.lastActualGapMs != null ? ` / 實測 ${shinraState.lastActualGapMs}ms` : '';
-      if (srLinkBadge) srLinkBadge.textContent = `${intervalMs}ms${actualText}`;
+      if (srLinkBadge) srLinkBadge.textContent = `${linkText}・${intervalMs}ms${actualText}`;
       if (srToggleBtn) {
         srToggleBtn.textContent = cfg.shinraAuto ? '關閉神羅天征 (運行中)' : '開啟神羅天征';
         srToggleBtn.style.background = cfg.shinraAuto ? '#2e6b3e' : '#8c2d19';
         srToggleBtn.style.borderColor = cfg.shinraAuto ? '#47a360' : '#c94a30';
       }
       if (srAnchorBtn) {
-        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '更新定點座標' : (cfg.shinraMode === 'ring' ? '立即環繞吸怪' : '重整層波群組');
+        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '三點定點並吸怪' : (cfg.shinraMode === 'ring' ? '立即環繞吸怪' : '重整層波群組');
       }
       srModeBtns.forEach(b => { b.classList.toggle('on', b.dataset.m === cfg.shinraMode); });
       if (srDistVal) srDistVal.textContent = String(cfg.shinraAnchorDist);
+      if (srAngVal) srAngVal.textContent = `${cfg.shinraAngleDeg}°`;
+      if (srFollowChk) srFollowChk.checked = Boolean(cfg.shinraFollow);
       if (srRingVal) srRingVal.textContent = String(cfg.shinraRingRadius);
       if (srWaveVal) srWaveVal.textContent = String(cfg.shinraWaveBatch);
       if (srStatusDesc) {
         if (cfg.shinraMode === 'anchor') {
-          srStatusDesc.textContent = shinraState.anchor
-            ? `【定點模式】已鎖定座標 (${shinraState.anchor.x.toFixed(0)}, ${shinraState.anchor.y.toFixed(0)})，距離角色右側 ${cfg.shinraAnchorDist}`
-            : `【定點模式】尚未鎖定座標（首次吸怪或按「更新定點座標」將鎖定角色右側 ${cfg.shinraAnchorDist}）`;
+          const followStr = cfg.shinraFollow ? '跟隨人物' : '固定原地';
+          const coordStr = shinraState.anchors.length
+            ? shinraState.anchors.map((p, i) => `P${i + 1}(${p.x.toFixed(0)},${p.y.toFixed(0)})`).join(' ')
+            : '尚未鎖定座標';
+          srStatusDesc.textContent = `【三點定點｜${followStr}】距離 ${cfg.shinraAnchorDist}、角度 +${cfg.shinraAngleDeg}°/0°/-${cfg.shinraAngleDeg}°（輪流取餘數分配）。座標：${coordStr}`;
         } else if (cfg.shinraMode === 'ring') {
           srStatusDesc.textContent = `【環繞模式】以角色為中心圍成圓圈（半徑距離 ${cfg.shinraRingRadius}，隨角色移動）`;
         } else {
@@ -1681,7 +1736,7 @@
           const now = performance.now();
           if (shinraState.lastPullTs > 0) shinraState.lastActualGapMs = Math.round(now - shinraState.lastPullTs);
           shinraState.lastPullTs = now;
-          pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
+          pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false);
         } else {
           shinraState.lastPullTs = 0;
           shinraState.lastActualGapMs = null;
@@ -1693,6 +1748,14 @@
 
     if (W.__acShinraTimer) clearTimeout(W.__acShinraTimer);
     const wrapSchedule = (imm = false) => { scheduleNextPull(imm); W.__acShinraTimer = shinraTimer; };
+
+    if (!W.__acShinraSpeedHooked) {
+      W.__acShinraSpeedHooked = true;
+      W.addEventListener('d2:speed-change', () => {
+        if (mPaneShinra.style.display !== 'none') renderShinraUI();
+        if (cfg.shinraAuto) wrapSchedule(false);
+      });
+    }
 
     srToggleBtn.onclick = () => {
       cfg.shinraAuto = !cfg.shinraAuto;
@@ -1719,9 +1782,9 @@
         setSrFeedback(res.ready ? `已依半徑 ${cfg.shinraRingRadius} 環繞吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
         return;
       }
-      const res = pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true);
+      const res = pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
       renderShinraUI();
-      setSrFeedback(res.ready ? `已更新定點座標 (${res.anchor.x.toFixed(0)}, ${res.anchor.y.toFixed(0)}) 並吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
+      setSrFeedback(res.ready ? `已更新三點定點（距離 ${cfg.shinraAnchorDist} / ±${cfg.shinraAngleDeg}°）並吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
     };
 
     srModeBtns.forEach(btnM => {
@@ -1731,18 +1794,65 @@
         cfg.shinraMode = next;
         if (next === 'wave') resetWaveState();
         saveCfg();
-        if (cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false);
+        if (cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false);
         renderShinraUI();
         setSrFeedback(`已切換為【${getModeLabel(next)}】`);
       };
     });
 
-    D.getElementById('sr-dist-dec').onclick = () => { cfg.shinraAnchorDist = Math.max(0, cfg.shinraAnchorDist - 50); saveCfg(); if (shinraState.anchor && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true); renderShinraUI(); };
-    D.getElementById('sr-dist-inc').onclick = () => { cfg.shinraAnchorDist = Math.min(2000, cfg.shinraAnchorDist + 50); saveCfg(); if (shinraState.anchor && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, true); renderShinraUI(); };
-    D.getElementById('sr-ring-dec').onclick = () => { cfg.shinraRingRadius = Math.max(50, cfg.shinraRingRadius - 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false); renderShinraUI(); };
-    D.getElementById('sr-ring-inc').onclick = () => { cfg.shinraRingRadius = Math.min(2000, cfg.shinraRingRadius + 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, SHINRA_ANGLE, false); renderShinraUI(); };
+    const setShinraDist = val => {
+      cfg.shinraAnchorDist = Math.min(2000, Math.max(0, Math.round(Number(val) || 0)));
+      saveCfg();
+      if ((cfg.shinraFollow || shinraState.anchors.length) && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
+      renderShinraUI();
+    };
+    const setShinraAngleDeg = val => {
+      cfg.shinraAngleDeg = Math.min(180, Math.max(0, Math.round(Number(val) || 0)));
+      saveCfg();
+      if ((cfg.shinraFollow || shinraState.anchors.length) && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
+      renderShinraUI();
+    };
+    const setShinraFollow = checked => {
+      cfg.shinraFollow = Boolean(checked);
+      saveCfg();
+      if (typeof W.__D2ED?.syncLinkedState === 'function') W.__D2ED.syncLinkedState();
+      renderShinraUI();
+      setSrFeedback(cfg.shinraFollow ? '座標跟隨人物：已開啟' : '座標跟隨人物：已關閉（固定原地）');
+    };
+
+    D.getElementById('sr-dist-dec').onclick = () => setShinraDist(cfg.shinraAnchorDist - 50);
+    D.getElementById('sr-dist-inc').onclick = () => setShinraDist(cfg.shinraAnchorDist + 50);
+    D.getElementById('sr-ang-dec').onclick = () => setShinraAngleDeg(cfg.shinraAngleDeg - 5);
+    D.getElementById('sr-ang-inc').onclick = () => setShinraAngleDeg(cfg.shinraAngleDeg + 5);
+    if (srFollowChk) srFollowChk.onchange = () => setShinraFollow(srFollowChk.checked);
+    D.getElementById('sr-ring-dec').onclick = () => { cfg.shinraRingRadius = Math.max(50, cfg.shinraRingRadius - 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false); renderShinraUI(); };
+    D.getElementById('sr-ring-inc').onclick = () => { cfg.shinraRingRadius = Math.min(2000, cfg.shinraRingRadius + 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false); renderShinraUI(); };
     D.getElementById('sr-wave-dec').onclick = () => { cfg.shinraWaveBatch = Math.max(5, cfg.shinraWaveBatch - 5); saveCfg(); renderShinraUI(); };
     D.getElementById('sr-wave-inc').onclick = () => { cfg.shinraWaveBatch = Math.min(200, cfg.shinraWaveBatch + 5); saveCfg(); renderShinraUI(); };
+
+    W.__D2MOD_SHINRA_LOADED = true;
+    W.__D2MOD_SHINRA = {
+      version: 'V10',
+      defaultDist: 200,
+      defaultAngleDeg: 45,
+      waveTiers: WAVE_TIERS,
+      setAnchor: setShinraAnchor,
+      setMode: next => {
+        if (!['anchor', 'ring', 'wave'].includes(next)) return cfg.shinraMode;
+        cfg.shinraMode = next;
+        if (next === 'wave') resetWaveState();
+        saveCfg();
+        renderShinraUI();
+        return cfg.shinraMode;
+      },
+      setDist: setShinraDist,
+      setAngleDeg: setShinraAngleDeg,
+      setFollow: setShinraFollow,
+      pullEnemies,
+      resetWaveState,
+      getPullIntervalMs,
+      state: shinraState
+    };
 
     renderShinraUI();
     wrapSchedule(false);
