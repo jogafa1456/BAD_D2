@@ -14,6 +14,7 @@
     }
     D.getElementById('d2safe-wrap')?.remove();
     D.getElementById('d2-speed-panel')?.remove();
+    D.getElementById('d2-shinra-win')?.remove();
     ['d2-shinra-mode-btn', 'd2-shinra-anchor-btn', 'd2-shinra-tensei-btn', 'd2-shinra-cfg-bar'].forEach(id => D.getElementById(id)?.remove());
 
     const skip = new Set([
@@ -102,11 +103,12 @@
       quiver: { label: '箭袋 / 弩箭 (黃)', t: 'quiver', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v10';
+    const CFG_KEY = 'ac_cfg_v11';
     let saved = null;
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v10') ||
         localStorage.getItem('ac_cfg_v9') ||
         localStorage.getItem('ac_cfg_v8') ||
         localStorage.getItem('ac_cfg_v7_1') ||
@@ -117,8 +119,6 @@
         'null'
       );
     } catch (e) {}
-
-    const savedCraft = (saved && saved.craft && typeof saved.craft === 'object') ? saved.craft : {};
 
     const normGroup = grp => {
       if (!grp || typeof grp !== 'object' || !slotMeta[grp.slot]) return null;
@@ -166,20 +166,37 @@
         ? saved.pos
         : { left: 12, top: 12 };
 
+    const readLsNum = (key, fallback, min = 0, max = Infinity) => {
+      try {
+        const n = Number(localStorage.getItem(key));
+        if (Number.isFinite(n) && n >= min && n <= max) return Math.round(n);
+      } catch (_) {}
+      return fallback;
+    };
+
     let legacyShinraAuto = false;
     let legacyShinraMode = 'anchor';
-    let legacyShinraDist = 200;
+    let legacyShinraDist = 350;
     let legacyShinraAngleDeg = 45;
     let legacyShinraFollow = false;
+    let legacyWaveBatch = 25;
+    let legacyQuotaLimit = 20;
+    let legacyPushDist = 600;
+    let legacyPullDelayMs = 500;
+    let legacyRefillMode = 'topup';
     try {
       legacyShinraAuto = localStorage.getItem('d2ed:神羅天征Auto') === '1';
       const lm = localStorage.getItem('d2ed:神羅天征Mode');
-      if (lm === 'anchor' || lm === 'ring' || lm === 'wave') legacyShinraMode = lm;
-      const ld = Number(localStorage.getItem('d2ed:神羅天征Dist'));
-      if (Number.isFinite(ld) && ld >= 0) legacyShinraDist = Math.round(ld);
-      const la = Number(localStorage.getItem('d2ed:神羅天征AngleDeg'));
-      if (Number.isFinite(la) && la >= 0 && la <= 180) legacyShinraAngleDeg = Math.round(la);
+      if (lm === 'anchor' || lm === 'wave' || lm === 'quota') legacyShinraMode = lm;
+      legacyShinraDist = readLsNum('d2ed:神羅天征Dist', 350, 0, 9999);
+      legacyShinraAngleDeg = readLsNum('d2ed:神羅天征AngleDeg', 45, 0, 180);
       legacyShinraFollow = localStorage.getItem('d2ed:神羅天征Follow') === '1';
+      legacyWaveBatch = readLsNum('d2ed:神羅天征WaveBatchSize', 25, 1, 200);
+      legacyQuotaLimit = readLsNum('d2ed:神羅天征QuotaLimit', 20, 1, 999);
+      legacyPushDist = readLsNum('d2ed:神羅天征PushDist', 600, 0, 9999);
+      legacyPullDelayMs = readLsNum('d2ed:神羅天征PullDelayMs', 500, 50, 60000);
+      const rm = localStorage.getItem('d2ed:神羅天征RefillMode');
+      if (rm === 'topup' || rm === 'batch') legacyRefillMode = rm;
     } catch (e) {}
 
     const rawScale = Number(saved?.scale);
@@ -208,12 +225,20 @@
       filterGroups: [],
       shinraAuto: false,
       shinraMode: 'anchor',
-      shinraAnchorDist: 200,
+      shinraAnchorDist: 350,
       shinraAngleDeg: 45,
       shinraFollow: false,
-      shinraRingRadius: 200,
-      shinraWaveBatch: 15
+      shinraWaveBatch: 25,
+      shinraQuotaLimit: 20,
+      shinraPushDist: 600,
+      shinraPullDelayMs: 500,
+      shinraRefillMode: 'topup'
     };
+
+    const rawSavedMode = saved?.shinraMode;
+    const normShinraMode = ['anchor', 'wave', 'quota'].includes(rawSavedMode)
+      ? rawSavedMode
+      : (['anchor', 'wave', 'quota'].includes(legacyShinraMode) ? legacyShinraMode : 'anchor');
 
     const cfg = {
       ...defCfg,
@@ -239,25 +264,15 @@
       nameKws: Array.isArray(saved?.nameKws) ? saved.nameKws.slice(0, 20).map(s => String(s).trim()).filter(Boolean) : [],
       filterGroups: initGroups,
       shinraAuto: typeof saved?.shinraAuto === 'boolean' ? saved.shinraAuto : legacyShinraAuto,
-      shinraMode: ['anchor', 'ring', 'wave'].includes(saved?.shinraMode) ? saved.shinraMode : legacyShinraMode,
-      shinraAnchorDist: Math.max(0, Math.round(Number(saved?.shinraAnchorDist ?? legacyShinraDist) || 0)),
+      shinraMode: normShinraMode,
+      shinraAnchorDist: Math.min(3000, Math.max(0, Math.round(Number(saved?.shinraAnchorDist ?? legacyShinraDist) || 0))),
       shinraAngleDeg: Math.min(180, Math.max(0, Math.round(Number(saved?.shinraAngleDeg ?? legacyShinraAngleDeg) || 45))),
       shinraFollow: typeof saved?.shinraFollow === 'boolean' ? saved.shinraFollow : legacyShinraFollow,
-      shinraRingRadius: Math.max(50, Math.round((Number(saved?.shinraRingRadius ?? 200) || 200))),
-      shinraWaveBatch: Math.max(5, Math.round((Number(saved?.shinraWaveBatch ?? 15) || 15) / 5) * 5),
-      craft: {
-        cls: String(savedCraft.cls || g?.kit?.id || g?.world?.player?.cls || 'paladin'),
-        slot: String(savedCraft.slot || 'body'),
-        bases: Array.isArray(savedCraft.bases) ? savedCraft.bases.slice(0, 40) : [],
-        wanted: (savedCraft.wanted && typeof savedCraft.wanted === 'object') ? savedCraft.wanted : {},
-        mode: savedCraft.mode === 'craft' ? 'craft' : 'farm',
-        useReroll: savedCraft.useReroll !== undefined ? Boolean(savedCraft.useReroll) : true,
-        useRaise: savedCraft.useRaise !== undefined ? Boolean(savedCraft.useRaise) : Boolean(savedCraft.autoRaise),
-        reserveHatred: Math.max(0, savedCraft.reserveHatred === undefined ? 20 : (parseInt(savedCraft.reserveHatred, 10) || 0)),
-        reserveDestruct: Math.max(0, savedCraft.reserveDestruct === undefined ? 20 : (parseInt(savedCraft.reserveDestruct, 10) || 0)),
-        stopOnHit: savedCraft.stopOnHit !== undefined ? Boolean(savedCraft.stopOnHit) : true,
-        sellEmptyCraft: Boolean(savedCraft.sellEmptyCraft)
-      }
+      shinraWaveBatch: Math.min(200, Math.max(1, Math.round(Number(saved?.shinraWaveBatch ?? legacyWaveBatch) || 25))),
+      shinraQuotaLimit: Math.min(200, Math.max(1, Math.round(Number(saved?.shinraQuotaLimit ?? legacyQuotaLimit) || 20))),
+      shinraPushDist: Math.min(3000, Math.max(0, Math.round(Number(saved?.shinraPushDist ?? legacyPushDist) || 600))),
+      shinraPullDelayMs: Math.min(5000, Math.max(50, Math.round(Number(saved?.shinraPullDelayMs ?? legacyPullDelayMs) || 500))),
+      shinraRefillMode: ['topup', 'batch'].includes(saved?.shinraRefillMode) ? saved.shinraRefillMode : legacyRefillMode
     };
     W.__acCfg = cfg;
 
@@ -306,15 +321,22 @@
           shinraAnchorDist: cfg.shinraAnchorDist,
           shinraAngleDeg: cfg.shinraAngleDeg,
           shinraFollow: cfg.shinraFollow,
-          shinraRingRadius: cfg.shinraRingRadius,
           shinraWaveBatch: cfg.shinraWaveBatch,
-          craft: cfg.craft
+          shinraQuotaLimit: cfg.shinraQuotaLimit,
+          shinraPushDist: cfg.shinraPushDist,
+          shinraPullDelayMs: cfg.shinraPullDelayMs,
+          shinraRefillMode: cfg.shinraRefillMode
         }));
         localStorage.setItem('d2ed:神羅天征Auto', cfg.shinraAuto ? '1' : '0');
         localStorage.setItem('d2ed:神羅天征Mode', cfg.shinraMode);
         localStorage.setItem('d2ed:神羅天征Dist', String(cfg.shinraAnchorDist));
         localStorage.setItem('d2ed:神羅天征AngleDeg', String(cfg.shinraAngleDeg));
         localStorage.setItem('d2ed:神羅天征Follow', cfg.shinraFollow ? '1' : '0');
+        localStorage.setItem('d2ed:神羅天征WaveBatchSize', String(cfg.shinraWaveBatch));
+        localStorage.setItem('d2ed:神羅天征QuotaLimit', String(cfg.shinraQuotaLimit));
+        localStorage.setItem('d2ed:神羅天征PushDist', String(cfg.shinraPushDist));
+        localStorage.setItem('d2ed:神羅天征PullDelayMs', String(cfg.shinraPullDelayMs));
+        localStorage.setItem('d2ed:神羅天征RefillMode', cfg.shinraRefillMode);
       } catch (e) {}
     };
 
@@ -1020,16 +1042,16 @@
       return '';
     };
 
-    // ==================== 神羅天征 V10 核心引擎 (整合 V5 三點定點/層波・變速同步) ====================
+    // ==================== 神羅天征 V11 核心引擎 (移植自 V6 配額版) ====================
     const SHINRA_BASE_ANGLE = 0;
-    const RING_MIN_STEP = 14;
     const WAVE_TIERS = [500, 300, 100];
-    const BASE_INTERVAL_MS = 1000;
-    const MIN_INTERVAL_MS = 150;
+    const SHINRA_MIN_INTERVAL_MS = 50;
 
     const shinraState = {
       world: null,
-      anchors: [], // [{ x, y }, { x, y }, { x, y }]
+      anchors: [],
+      quotaAnchor: null,
+      quotaMembers: [],
       waveGroups: [],
       waveCursor: 0,
       lastActualGapMs: null,
@@ -1077,23 +1099,32 @@
       const domVal = D.getElementById('d2-spd-val')?.textContent;
       if (domVal) {
         const parsed = parseFloat(domVal.replace(/[^\d.]/g, ''));
-        if (Number.isFinite(parsed) && parsed > 0) {
-          return { linked: true, speed: parsed };
-        }
+        if (Number.isFinite(parsed) && parsed > 0) return { linked: true, speed: parsed };
       }
       return { linked: false, speed: 1.0 };
     };
 
     const getPullIntervalMs = () => {
       const { linked, speed } = getSpeedInfo();
-      const intervalMs = Math.max(MIN_INTERVAL_MS, Math.round(BASE_INTERVAL_MS / speed));
+      const baseMs = Math.max(SHINRA_MIN_INTERVAL_MS, Number(cfg.shinraPullDelayMs) || 500);
+      const intervalMs = Math.max(SHINRA_MIN_INTERVAL_MS, Math.round(baseMs / speed));
       return { linked, speed, intervalMs };
     };
 
+    const isAliveEnemy = e => {
+      if (!e || typeof e.x !== 'number' || typeof e.y !== 'number') return false;
+      if (e.kind === 'urn' || e.rank === 'breakable') return false;
+      if (e.dead || e.isDead || e.dying || e.retiring || e.removed || e.destroyed) return false;
+      if (e.alive === false || e.active === false || e.visible === false) return false;
+      if (typeof e.hp === 'number' && e.hp <= 0) return false;
+      if (typeof e.life === 'number' && e.life <= 0) return false;
+      if (typeof e.d2Life === 'number' && e.d2Life <= 0) return false;
+      return true;
+    };
+
     const computeThreeAnchors = (cx, cy, dist = cfg.shinraAnchorDist, angleDeg = cfg.shinraAngleDeg) => {
-      const radOffset = (angleDeg * Math.PI) / 180;
-      const angles = [SHINRA_BASE_ANGLE + radOffset, SHINRA_BASE_ANGLE, SHINRA_BASE_ANGLE - radOffset];
-      return angles.map(ang => ({
+      const rad = (angleDeg * Math.PI) / 180;
+      return [SHINRA_BASE_ANGLE + rad, SHINRA_BASE_ANGLE, SHINRA_BASE_ANGLE - rad].map(ang => ({
         x: cx + Math.cos(ang) * dist,
         y: cy + Math.sin(ang) * dist
       }));
@@ -1112,18 +1143,9 @@
       shinraState.waveCursor = 0;
     };
 
-    const isAliveEnemy = e => {
-      if (!e || typeof e.x !== 'number' || typeof e.y !== 'number') return false;
-      if (e.dead || (typeof e.hp === 'number' && e.hp <= 0)) return false;
-      return true;
-    };
-
-    const getAliveEnemies = w => {
-      const list = [];
-      for (let i = 0; i < w.enemies.length; i++) {
-        if (isAliveEnemy(w.enemies[i])) list.push(w.enemies[i]);
-      }
-      return list;
+    const resetQuotaState = () => {
+      shinraState.quotaAnchor = null;
+      shinraState.quotaMembers = [];
     };
 
     const placeGroupOnCircle = (cx, cy, enemies, radius, angleOffset = 0) => {
@@ -1136,74 +1158,96 @@
       }
     };
 
-    const pullRingAroundPlayer = (w, radius = cfg.shinraRingRadius) => {
-      if (!w?.player || typeof w.player.x !== 'number' || typeof w.player.y !== 'number') {
-        return { pulled: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
-      }
-      const alive = getAliveEnemies(w);
-      if (!alive.length) {
-        return { pulled: 0, ready: true, lockedNow: false, anchors: shinraState.anchors };
-      }
-      const cx = w.player.x, cy = w.player.y;
-      const circumference = 2 * Math.PI * radius;
-      const maxPerRing = Math.max(8, Math.floor(circumference / RING_MIN_STEP));
-      const phase = (performance.now() * 0.0012) % (Math.PI * 2);
-      alive.forEach((e, idx) => {
-        const ringIndex = Math.floor(idx / maxPerRing);
-        const countInRing = Math.min(maxPerRing, alive.length - ringIndex * maxPerRing);
-        const slot = idx % maxPerRing;
-        const r = radius + ringIndex * 24;
-        const theta = phase + (slot / countInRing) * Math.PI * 2 + (ringIndex % 2 ? 0.18 : 0);
-        e.x = cx + Math.cos(theta) * r;
-        e.y = cy + Math.sin(theta) * r;
-      });
-      return { pulled: alive.length, ready: true, lockedNow: false, anchors: [{ x: cx, y: cy }] };
-    };
-
-    const pullWaveInward = (w, batchSize = cfg.shinraWaveBatch, tiers = WAVE_TIERS) => {
-      if (!w?.player || typeof w.player.x !== 'number' || typeof w.player.y !== 'number') {
-        return { pulled: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
-      }
-      const cx = w.player.x, cy = w.player.y;
-      const outerRadius = tiers[0] ?? 500;
-      const minRadius = tiers[tiers.length - 1] ?? 100;
-      const trackedSet = new Set();
-      const survivingGroups = [];
+    const pullWaveInward = (w, batchSize = cfg.shinraWaveBatch) => {
+      if (!w?.player) return { pulled: 0, pushed: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
+      const { x: cx, y: cy } = w.player;
+      const outerRadius = WAVE_TIERS[0];
+      const minRadius = WAVE_TIERS[WAVE_TIERS.length - 1];
+      const tracked = new Set();
+      const groups = [];
 
       for (const grp of shinraState.waveGroups) {
-        const aliveMembers = grp.members.filter(isAliveEnemy);
-        if (!aliveMembers.length) continue;
-        const nextTierIdx = Math.min(grp.tierIdx + 1, tiers.length - 1);
-        const targetRadius = grp.tierIdx + 1 < tiers.length ? tiers[nextTierIdx] : Math.max(minRadius, grp.radius - 60);
-        grp.members = aliveMembers;
-        grp.tierIdx = nextTierIdx;
-        grp.radius = targetRadius;
-        placeGroupOnCircle(cx, cy, aliveMembers, targetRadius, grp.phase);
-        for (const m of aliveMembers) trackedSet.add(m);
-        survivingGroups.push(grp);
+        const alive = grp.members.filter(isAliveEnemy);
+        if (!alive.length) continue;
+        const nextIdx = Math.min(grp.tierIdx + 1, WAVE_TIERS.length - 1);
+        const radius = grp.tierIdx + 1 < WAVE_TIERS.length ? WAVE_TIERS[nextIdx] : Math.max(minRadius, grp.radius - 60);
+        grp.members = alive;
+        grp.tierIdx = nextIdx;
+        grp.radius = radius;
+        placeGroupOnCircle(cx, cy, alive, radius, grp.phase);
+        alive.forEach(m => tracked.add(m));
+        groups.push(grp);
       }
 
-      const candidates = [];
-      for (const e of w.enemies) {
-        if (isAliveEnemy(e) && !trackedSet.has(e)) candidates.push(e);
-      }
-      const picked = candidates.slice(0, batchSize);
-      if (picked.length > 0) {
+      const size = Math.max(1, Math.round(batchSize));
+      const picked = w.enemies.filter(e => isAliveEnemy(e) && !tracked.has(e)).slice(0, size);
+      if (picked.length) {
         const phase = shinraState.waveCursor * 0.45;
         shinraState.waveCursor = (shinraState.waveCursor + 1) % 9999;
         placeGroupOnCircle(cx, cy, picked, outerRadius, phase);
-        for (const m of picked) trackedSet.add(m);
-        survivingGroups.push({ members: picked, tierIdx: 0, radius: outerRadius, phase });
+        picked.forEach(m => tracked.add(m));
+        groups.push({ members: picked, tierIdx: 0, radius: outerRadius, phase });
       }
-      shinraState.waveGroups = survivingGroups;
-      return { pulled: trackedSet.size, ready: true, lockedNow: false, anchors: [{ x: cx, y: cy }] };
+      shinraState.waveGroups = groups;
+      return { pulled: tracked.size, pushed: 0, ready: true, lockedNow: false, anchors: [{ x: cx, y: cy }] };
+    };
+
+    const pullQuotaRightSide = (w, forceNew = false) => {
+      if (!w?.player) return { pulled: 0, pushed: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
+      const { x: px, y: py } = w.player;
+      let lockedNow = false;
+      if (cfg.shinraFollow || forceNew || !shinraState.quotaAnchor) {
+        shinraState.quotaAnchor = { x: px + cfg.shinraAnchorDist, y: py };
+        lockedNow = true;
+      }
+
+      const worldSet = new Set(w.enemies);
+      const aliveAll = w.enemies.filter(isAliveEnemy);
+      let members = shinraState.quotaMembers.filter(e => worldSet.has(e) && isAliveEnemy(e));
+      const quotaLimit = Math.max(1, Math.round(cfg.shinraQuotaLimit));
+
+      if (forceNew) {
+        members = aliveAll.slice(0, quotaLimit);
+      } else if (cfg.shinraRefillMode === 'batch') {
+        if (members.length === 0 && aliveAll.length > 0) {
+          members = aliveAll.slice(0, quotaLimit);
+        }
+      } else if (members.length < quotaLimit) {
+        const set = new Set(members);
+        for (const e of aliveAll) {
+          if (!set.has(e)) {
+            members.push(e);
+            set.add(e);
+            if (members.length >= quotaLimit) break;
+          }
+        }
+      }
+
+      shinraState.quotaMembers = members;
+      const memberSet = new Set(members);
+      for (const e of members) {
+        e.x = shinraState.quotaAnchor.x;
+        e.y = shinraState.quotaAnchor.y;
+      }
+
+      let pushed = 0;
+      for (const e of aliveAll) {
+        if (memberSet.has(e)) continue;
+        const dx = e.x - px;
+        const dy = e.y - py;
+        const ang = (dx || dy) ? Math.atan2(dy, dx) : pushed * 0.618;
+        e.x = px + Math.cos(ang) * cfg.shinraPushDist;
+        e.y = py + Math.sin(ang) * cfg.shinraPushDist;
+        pushed++;
+      }
+      return { pulled: members.length, pushed, ready: true, lockedNow, anchors: [shinraState.quotaAnchor] };
     };
 
     const pullEnemies = (dist = cfg.shinraAnchorDist, angleDeg = cfg.shinraAngleDeg, forceNewAnchor = false) => {
       const w = getShinraWorld();
-      if (!w) return { pulled: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
-      if (cfg.shinraMode === 'ring') return pullRingAroundPlayer(w, cfg.shinraRingRadius);
-      if (cfg.shinraMode === 'wave') return pullWaveInward(w, cfg.shinraWaveBatch, WAVE_TIERS);
+      if (!w) return { pulled: 0, pushed: 0, ready: false, lockedNow: false, anchors: shinraState.anchors };
+      if (cfg.shinraMode === 'wave') return pullWaveInward(w, cfg.shinraWaveBatch);
+      if (cfg.shinraMode === 'quota') return pullQuotaRightSide(w, forceNewAnchor);
 
       let lockedNow = false;
       let pts = shinraState.anchors;
@@ -1211,18 +1255,17 @@
         pts = setShinraAnchor(dist, angleDeg);
         lockedNow = !!(pts && pts.length);
       }
-      if (!pts || !pts.length) return { pulled: 0, ready: false, lockedNow: false, anchors: [] };
+      if (!pts || !pts.length) return { pulled: 0, pushed: 0, ready: false, lockedNow: false, anchors: [] };
 
       let pulled = 0;
-      const count = pts.length;
       for (const e of w.enemies) {
         if (!isAliveEnemy(e)) continue;
-        const target = pts[pulled % count];
+        const target = pts[pulled % pts.length];
         e.x = target.x;
         e.y = target.y;
         pulled++;
       }
-      return { pulled, ready: true, lockedNow, anchors: pts };
+      return { pulled, pushed: 0, ready: true, lockedNow, anchors: pts };
     };
 
     // ==================== 建立 UI 面板 ====================
@@ -1258,10 +1301,6 @@
       '.ac-kw-opt{padding:7px 8px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:8px;}' +
       '.ac-kw-opt:hover{background:#2d2518;color:#ffd700;}' +
       '#d2-affix-box{max-height:min(300px,32dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 8px;margin-bottom:6px;background:#111;border-radius:4px;}' +
-      '#ac-cr-affixes{max-height:min(240px,28dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:5px 8px;background:#111;border-radius:4px;}' +
-      '#ac-cr-bases{max-height:min(130px,18dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 7px;background:#111;border-radius:4px;display:none;flex-wrap:wrap;gap:6px 10px;margin-top:6px;}' +
-      '.ac-fold{width:100%;text-align:left;background:#1b1a17;color:#e5b869;border:1px solid #4a3d26;padding:6px 9px;display:flex;justify-content:space-between;align-items:center;}' +
-      '.ac-fg-log{font-size:12px;font-family:monospace;background:#0d0e11;border:1px solid #2e2618;border-radius:5px;padding:6px 8px;color:#ccc;max-height:110px;overflow-y:auto;line-height:1.45;margin-top:7px;word-break:break-word;}' +
       '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #232018;flex-wrap:wrap;}' +
       '.ac-sr-ctrl:last-child{border-bottom:none;}' +
       '.ac-step-btn{min-width:42px;height:28px;padding:0 7px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;font-size:12px;}' +
@@ -1272,18 +1311,12 @@
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V10助手';
-
-    const craftSlotOpts = [
-      ['body', '身體護甲'], ['weapon', '武器'], ['shield', '盾牌 / 副手'], ['quiver', '箭袋 / 弩箭'],
-      ['head', '頭盔 / 頭環'], ['gloves', '手套'], ['belt', '腰帶'], ['boots', '鞋子'],
-      ['ring', '戒指'], ['amulet', '項鍊'], ['all', '全部部位']
-    ];
+    fab.textContent = 'V11助手';
 
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V10爬塔助手</span>' +
+      '<div id="ac-drag"><span>:: V11爬塔助手</span>' +
       '<span style="display:flex;gap:4px;flex-shrink:0;">' +
       '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
       '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
@@ -1295,8 +1328,7 @@
       '<div style="display:flex;gap:4px;margin-bottom:7px;">' +
       '<button id="ac-mtab-bot" class="ac-tab on">自動爬層</button>' +
       '<button id="ac-mtab-loot" class="ac-tab">詞綴過濾</button>' +
-      '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button>' +
-      '<button id="ac-mtab-craft" class="ac-tab">洽西打造</button></div>' +
+      '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button></div>' +
 
       // === 分頁 1：自動爬層 ===
       '<div id="ac-mpane-bot">' +
@@ -1357,102 +1389,74 @@
       '<button id="d2-apply-b" class="ac-w" style="padding:9px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14.5px;">套用查詢過濾</button>' +
       '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
 
-      // === 分頁 3：神羅天征 (V10 整合 V5 三點定點 / 層波 / 變速同步) ===
+      // === 分頁 3：神羅天征 (V11 移植 V6 配額版) ===
       '<div id="ac-mpane-shinra" style="display:none;">' +
       '<div class="ac-box">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
-      '<span style="color:#ffd700;font-weight:bold;">神羅天征（V10 三點定點 / 變速同步）</span>' +
-      '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1000ms</span></div>' +
+      '<span style="color:#ffd700;font-weight:bold;">神羅天征（V6-WIN 配額移植）</span>' +
+      '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1.00x · 500ms</span></div>' +
       '<div id="sr-status-desc" style="font-size:12px;color:#bbb;margin-bottom:8px;line-height:1.45;word-break:break-all;">狀態讀取中...</div>' +
       '<div style="display:flex;gap:6px;margin-bottom:8px;">' +
       '<button id="sr-toggle-btn" style="flex:1.2;min-width:0;padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:12.5px;">開啟神羅天征</button>' +
-      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">三點定點並吸怪</button></div>' +
+      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">立即執行</button></div>' +
       '<div style="display:flex;gap:5px;">' +
       '<button class="ac-sr-mode" data-m="anchor">三點定點</button>' +
-      '<button class="ac-sr-mode" data-m="ring">環繞模式</button>' +
-      '<button class="ac-sr-mode" data-m="wave">層波模式</button></div>' +
+      '<button class="ac-sr-mode" data-m="wave">層波模式</button>' +
+      '<button class="ac-sr-mode" data-m="quota">配額模式</button></div>' +
       '</div>' +
 
       '<div class="ac-box">' +
       '<div style="color:#7fd8be;font-weight:bold;margin-bottom:4px;">模式參數自訂</div>' +
       '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">定點距離 (步進 50)</span>' +
+      '<span style="color:#f2e9d8;">定點 / 右側距離 (步進 50)</span>' +
       '<span style="display:inline-flex;align-items:center;gap:5px;">' +
       '<button id="sr-dist-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-dist-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
+      '<span id="sr-dist-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">350</span>' +
       '<button id="sr-dist-inc" class="ac-step-btn">+50</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">三點角度 ±° (步進 5)</span>' +
       '<span style="display:inline-flex;align-items:center;gap:5px;">' +
       '<button id="sr-ang-dec" class="ac-step-btn">-5°</button>' +
-      '<span id="sr-ang-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">45°</span>' +
+      '<span id="sr-ang-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">45°</span>' +
       '<button id="sr-ang-inc" class="ac-step-btn">+5°</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
-      '<label class="ac-chk" style="color:#9fd3ff;width:100%;"><input type="checkbox" id="sr-follow-chk" ' + (cfg.shinraFollow ? 'checked' : '') + '> 座標跟隨人物 (關閉則固定原地三點)</label>' +
-      '</div>' +
-
-      '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">環繞距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
-      '<button id="sr-ring-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-ring-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">200</span>' +
-      '<button id="sr-ring-inc" class="ac-step-btn">+50</button></span></div>' +
-
-      '<div class="ac-sr-ctrl">' +
-      '<span style="color:#f2e9d8;">層波吸怪數 (步進 5)</span>' +
+      '<span style="color:#f2e9d8;">層波每次抓怪數 (步進 5)</span>' +
       '<span style="display:inline-flex;align-items:center;gap:5px;">' +
       '<button id="sr-wave-dec" class="ac-step-btn">-5</button>' +
-      '<span id="sr-wave-val" style="min-width:42px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">15</span>' +
+      '<span id="sr-wave-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">25</span>' +
       '<button id="sr-wave-inc" class="ac-step-btn">+5</button></span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">配額數量 (步進 5)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-quota-dec" class="ac-step-btn">-5</button>' +
+      '<span id="sr-quota-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">20</span>' +
+      '<button id="sr-quota-inc" class="ac-step-btn">+5</button></span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">外推距離 (步進 50)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-push-dec" class="ac-step-btn">-50</button>' +
+      '<span id="sr-push-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">600</span>' +
+      '<button id="sr-push-inc" class="ac-step-btn">+50</button></span></div>' +
+
+      '<div class="ac-sr-ctrl">' +
+      '<span style="color:#f2e9d8;">基準延遲 ms (步進 50)</span>' +
+      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<button id="sr-delay-dec" class="ac-step-btn">-50</button>' +
+      '<span id="sr-delay-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">500</span>' +
+      '<button id="sr-delay-inc" class="ac-step-btn">+50</button></span></div>' +
+
+      '<div class="ac-sr-ctrl" style="gap:10px;justify-content:flex-start;">' +
+      '<label class="ac-chk" style="color:#9fd3ff;"><input type="checkbox" id="sr-follow-chk" ' + (cfg.shinraFollow ? 'checked' : '') + '> 跟隨人物</label>' +
+      '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="sr-topup-chk" ' + (cfg.shinraRefillMode === 'topup' ? 'checked' : '') + '> 死一補一</label>' +
+      '<label class="ac-chk" style="color:#ffd700;"><input type="checkbox" id="sr-batch-chk" ' + (cfg.shinraRefillMode === 'batch' ? 'checked' : '') + '> 全滅再抓</label>' +
+      '</div>' +
       '</div>' +
       '<div id="sr-feedback" style="font-size:12px;color:#9f9;min-height:18px;"></div>' +
-      '</div>' +
-
-      // === 分頁 4：洽西打造 ===
-      '<div id="ac-mpane-craft" style="display:none;">' +
-      '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
-      '<span style="color:#e5b869;font-weight:bold;">1. 選擇職業與部位</span>' +
-      '<span style="display:flex;align-items:center;gap:6px;">' +
-      '<span id="ac-cr-ess" style="color:#9fd3ff;font-size:12px;font-family:monospace;">憎恨:- | 毀滅:-</span>' +
-      '<button id="ac-cr-reload" style="padding:2px 9px;background:#2d2518;color:#ffd700;border:1px solid #755b32;font-size:12px;">重載</button></span></div>' +
-      '<div style="display:flex;gap:6px;margin-bottom:7px;">' +
-      '<select id="ac-cr-cls" style="width:98px;flex-shrink:0;color:#9fd3ff;">' +
-      clsKeys.map((k, i) => '<option value="' + k + '" ' + (cfg.craft.cls === k ? 'selected' : '') + '>' + clsNames[i] + '</option>').join('') +
-      '</select><select id="ac-cr-slot" style="flex:1;min-width:0;color:#ffd700;border-color:#6e5a35;">' +
-      craftSlotOpts.map(([k, n]) => '<option value="' + k + '" ' + (cfg.craft.slot === k ? 'selected' : '') + '>' + n + '</option>').join('') +
-      '</select></div>' +
-      '<button id="ac-cr-base-toggle" class="ac-fold">' +
-      '<span id="ac-cr-base-lbl">▶ 指定特定底材（預設全接受）</span>' +
-      '<span id="ac-cr-base-cnt" style="color:#999;font-size:12px;">未指定</span></button>' +
-      '<div id="ac-cr-bases"><span style="color:#888;font-size:12px;">載入中...</span></div></div>' +
-
-      '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;">' +
-      '<span style="color:#7fd8be;font-weight:bold;">2. 勾選想要的詞綴</span>' +
-      '<span style="display:flex;align-items:center;gap:8px;">' +
-      '<span id="ac-cr-want-cnt" style="color:#ffd700;font-size:12px;">已選: 0</span>' +
-      '<button id="ac-cr-clear" style="padding:2px 9px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12px;">清空</button></span></div>' +
-      '<div id="ac-cr-affixes"><div style="color:#888;font-size:12px;">切換至此頁自動讀取可用詞綴</div></div></div>' +
-
-      '<div class="ac-box" style="display:flex;flex-direction:column;gap:7px;">' +
-      '<span style="color:#e5b869;font-weight:bold;">3. 打造方式</span>' +
-      '<div style="display:flex;flex-direction:column;gap:6px;font-size:13px;">' +
-      '<label class="ac-chk" style="color:#9fd3ff;"><input type="radio" name="ac-cr-mode" value="farm" ' + (cfg.craft.mode === 'farm' ? 'checked' : '') + '> 只打鐵匠 存底材（不花任何精華）</label>' +
-      '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;">' +
-      '<label class="ac-inl" style="color:#ffd700;"><input type="radio" name="ac-cr-mode" value="craft" ' + (cfg.craft.mode === 'craft' ? 'checked' : '') + '> 篩詞做裝（不足打鐵匠）：</label>' +
-      '<span id="ac-cr-ess-opts" style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px 10px;opacity:' + (cfg.craft.mode === 'craft' ? '1' : '0.5') + ';">' +
-      '<span class="ac-inl" style="color:#a8f0cf;font-size:12px;"><label class="ac-inl"><input type="checkbox" id="ac-cr-reroll" ' + (cfg.craft.useReroll ? 'checked' : '') + '> 重抽&lt;</label><input id="ac-cr-rh" type="number" inputmode="numeric" min="0" value="' + cfg.craft.reserveHatred + '" style="width:48px;"></span>' +
-      '<span class="ac-inl" style="color:#ffd700;font-size:12px;"><label class="ac-inl"><input type="checkbox" id="ac-cr-raise" ' + (cfg.craft.useRaise ? 'checked' : '') + '> 強化&lt;</label><input id="ac-cr-rd" type="number" inputmode="numeric" min="0" value="' + cfg.craft.reserveDestruct + '" style="width:48px;"></span>' +
-      '</span></div></div>' +
-      '<div style="display:flex;flex-direction:column;gap:5px;padding-top:5px;border-top:1px solid #26221a;">' +
-      '<label class="ac-chk" style="color:#a8f0cf;font-size:13px;"><input type="checkbox" id="ac-cr-stophit" ' + (cfg.craft.stopOnHit ? 'checked' : '') + '> 打到目標就停止 <span style="color:#999;font-size:12px;">(未打到自動連刷)</span></label>' +
-      '<label class="ac-chk" style="color:#9fd3ff;font-size:13px;"><input type="checkbox" id="ac-cr-sellempty" ' + (cfg.craft.sellEmptyCraft ? 'checked' : '') + '> 自動賣出背包空詞綴打造裝 <span style="color:#999;font-size:12px;">(省空間)</span></label></div></div>' +
-
-      '<button id="ac-cr-btn" class="ac-w" style="padding:10px;background:#7c3a10;color:#fff;border:1px solid #d97706;font-weight:bold;font-size:14.5px;">開始自動恰西打造</button>' +
-      '<div id="ac-cr-log" class="ac-fg-log">就緒：請選擇職業與部位，於營地啟動。</div></div>';
+      '</div>';
 
     wrap.appendChild(fab);
     wrap.appendChild(box);
@@ -1565,34 +1569,26 @@
     const mTabBot = D.getElementById('ac-mtab-bot');
     const mTabLoot = D.getElementById('ac-mtab-loot');
     const mTabShinra = D.getElementById('ac-mtab-shinra');
-    const mTabCraft = D.getElementById('ac-mtab-craft');
     const mPaneBot = D.getElementById('ac-mpane-bot');
     const mPaneLoot = D.getElementById('ac-mpane-loot');
     const mPaneShinra = D.getElementById('ac-mpane-shinra');
-    const mPaneCraft = D.getElementById('ac-mpane-craft');
 
-    let refreshCraftPanel = () => {};
     let renderShinraUI = () => {};
 
     const switchTab = tabName => {
       mPaneBot.style.display = tabName === 'bot' ? 'block' : 'none';
       mPaneLoot.style.display = tabName === 'loot' ? 'block' : 'none';
       mPaneShinra.style.display = tabName === 'shinra' ? 'block' : 'none';
-      mPaneCraft.style.display = tabName === 'craft' ? 'block' : 'none';
       mTabBot.classList.toggle('on', tabName === 'bot');
       mTabLoot.classList.toggle('on', tabName === 'loot');
       mTabShinra.classList.toggle('on', tabName === 'shinra');
-      mTabCraft.classList.toggle('on', tabName === 'craft');
       if (tabName === 'shinra') renderShinraUI();
-      if (tabName === 'craft') refreshCraftPanel();
       centerPanel();
     };
     mTabBot.onclick = () => switchTab('bot');
     mTabLoot.onclick = () => switchTab('loot');
     mTabShinra.onclick = () => switchTab('shinra');
-    mTabCraft.onclick = () => switchTab('craft');
 
-    let craftRunning = false;
     let toggleAutoBot = () => {};
 
     const bindDrag = (el, isFab, onClick, onLongPress) => {
@@ -1668,16 +1664,20 @@
     );
     D.getElementById('ac-min').onclick = () => { box.style.display = 'none'; fab.style.display = 'flex'; applyFabPos(); };
 
-    // ==================== 神羅天征分頁 UI 與控制 ====================
+    // ==================== 神羅天征分頁 UI 與控制 (V11 / V6-WIN) ====================
     const srToggleBtn = D.getElementById('sr-toggle-btn');
     const srAnchorBtn = D.getElementById('sr-anchor-btn');
     const srStatusDesc = D.getElementById('sr-status-desc');
     const srLinkBadge = D.getElementById('sr-link-badge');
     const srDistVal = D.getElementById('sr-dist-val');
     const srAngVal = D.getElementById('sr-ang-val');
-    const srFollowChk = D.getElementById('sr-follow-chk');
-    const srRingVal = D.getElementById('sr-ring-val');
     const srWaveVal = D.getElementById('sr-wave-val');
+    const srQuotaVal = D.getElementById('sr-quota-val');
+    const srPushVal = D.getElementById('sr-push-val');
+    const srDelayVal = D.getElementById('sr-delay-val');
+    const srFollowChk = D.getElementById('sr-follow-chk');
+    const srTopupChk = D.getElementById('sr-topup-chk');
+    const srBatchChk = D.getElementById('sr-batch-chk');
     const srFeedback = D.getElementById('sr-feedback');
     const srModeBtns = Array.from(box.querySelectorAll('.ac-sr-mode'));
 
@@ -1690,38 +1690,42 @@
       srFbTimer = setTimeout(() => { if (srFeedback) srFeedback.textContent = ''; }, 2400);
     };
 
-    const getModeLabel = m => (m === 'ring' ? '環繞模式' : m === 'wave' ? '層波模式' : '三點定點');
+    const getModeLabel = m => (m === 'wave' ? '層波模式' : m === 'quota' ? '配額模式' : '三點定點');
 
     renderShinraUI = () => {
       const { linked, speed, intervalMs } = getPullIntervalMs();
-      const linkText = linked ? `🔗${speed.toFixed(2)}x` : '1.00x';
+      const spdText = linked ? `${speed.toFixed(2)}x` : '1.00x';
       const actualText = shinraState.lastActualGapMs != null ? ` / 實測 ${shinraState.lastActualGapMs}ms` : '';
-      if (srLinkBadge) srLinkBadge.textContent = `${linkText}・${intervalMs}ms${actualText}`;
+      if (srLinkBadge) srLinkBadge.textContent = `${spdText} · ${intervalMs}ms${actualText}`;
       if (srToggleBtn) {
         srToggleBtn.textContent = cfg.shinraAuto ? '關閉神羅天征 (運行中)' : '開啟神羅天征';
         srToggleBtn.style.background = cfg.shinraAuto ? '#2e6b3e' : '#8c2d19';
         srToggleBtn.style.borderColor = cfg.shinraAuto ? '#47a360' : '#c94a30';
       }
-      if (srAnchorBtn) {
-        srAnchorBtn.textContent = cfg.shinraMode === 'anchor' ? '三點定點並吸怪' : (cfg.shinraMode === 'ring' ? '立即環繞吸怪' : '重整層波群組');
-      }
       srModeBtns.forEach(b => { b.classList.toggle('on', b.dataset.m === cfg.shinraMode); });
       if (srDistVal) srDistVal.textContent = String(cfg.shinraAnchorDist);
       if (srAngVal) srAngVal.textContent = `${cfg.shinraAngleDeg}°`;
-      if (srFollowChk) srFollowChk.checked = Boolean(cfg.shinraFollow);
-      if (srRingVal) srRingVal.textContent = String(cfg.shinraRingRadius);
       if (srWaveVal) srWaveVal.textContent = String(cfg.shinraWaveBatch);
+      if (srQuotaVal) srQuotaVal.textContent = String(cfg.shinraQuotaLimit);
+      if (srPushVal) srPushVal.textContent = String(cfg.shinraPushDist);
+      if (srDelayVal) srDelayVal.textContent = String(cfg.shinraPullDelayMs);
+      if (srFollowChk) srFollowChk.checked = Boolean(cfg.shinraFollow);
+      if (srTopupChk) srTopupChk.checked = cfg.shinraRefillMode === 'topup';
+      if (srBatchChk) srBatchChk.checked = cfg.shinraRefillMode === 'batch';
+
       if (srStatusDesc) {
-        if (cfg.shinraMode === 'anchor') {
-          const followStr = cfg.shinraFollow ? '跟隨人物' : '固定原地';
+        if (cfg.shinraMode === 'quota') {
+          const worldSet = new Set(getShinraWorld()?.enemies || []);
+          const alive = shinraState.quotaMembers.filter(e => worldSet.has(e) && isAliveEnemy(e)).length;
+          const refillStr = cfg.shinraRefillMode === 'batch' ? '全滅再抓' : '死一補一';
+          srStatusDesc.textContent = `配額 ${alive}/${cfg.shinraQuotaLimit}（${refillStr}），其餘推至 ${cfg.shinraPushDist} 外；右側距離 ${cfg.shinraAnchorDist}（${cfg.shinraFollow ? '跟隨人物' : '固定座標'}）。`;
+        } else if (cfg.shinraMode === 'wave') {
+          srStatusDesc.textContent = `層波由外而內推進（${WAVE_TIERS.join('→')}），每批 ${cfg.shinraWaveBatch} 隻。`;
+        } else {
           const coordStr = shinraState.anchors.length
             ? shinraState.anchors.map((p, i) => `P${i + 1}(${p.x.toFixed(0)},${p.y.toFixed(0)})`).join(' ')
             : '尚未鎖定座標';
-          srStatusDesc.textContent = `【三點定點｜${followStr}】距離 ${cfg.shinraAnchorDist}、角度 +${cfg.shinraAngleDeg}°/0°/-${cfg.shinraAngleDeg}°（輪流取餘數分配）。座標：${coordStr}`;
-        } else if (cfg.shinraMode === 'ring') {
-          srStatusDesc.textContent = `【環繞模式】以角色為中心圍成圓圈（半徑距離 ${cfg.shinraRingRadius}，隨角色移動）`;
-        } else {
-          srStatusDesc.textContent = `【層波模式】每次抓取 ${cfg.shinraWaveBatch} 隻至外圈 500，既有群組依序往內推進（500→300→100）`;
+          srStatusDesc.textContent = `三點定點距離 ${cfg.shinraAnchorDist}、角度 ±${cfg.shinraAngleDeg}°（${cfg.shinraFollow ? '跟隨人物' : '固定原地'}）。座標：${coordStr}`;
         }
       }
     };
@@ -1771,15 +1775,15 @@
       const w = getShinraWorld();
       if (cfg.shinraMode === 'wave') {
         resetWaveState();
-        const res = pullWaveInward(w, cfg.shinraWaveBatch, WAVE_TIERS);
+        const res = pullWaveInward(w, cfg.shinraWaveBatch);
         renderShinraUI();
         setSrFeedback(res.ready ? `已重整層波群組（目前吸取 ${res.pulled} 隻怪）` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
         return;
       }
-      if (cfg.shinraMode === 'ring') {
-        const res = pullRingAroundPlayer(w, cfg.shinraRingRadius);
+      if (cfg.shinraMode === 'quota') {
+        const res = pullQuotaRightSide(w, true);
         renderShinraUI();
-        setSrFeedback(res.ready ? `已依半徑 ${cfg.shinraRingRadius} 環繞吸取 ${res.pulled} 隻怪` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
+        setSrFeedback(res.ready ? `已更新配額錨點（配額 ${res.pulled}/${cfg.shinraQuotaLimit}，外推 ${res.pushed} 隻）` : '尚未進入戰鬥或未抓到角色資料', res.ready ? '#ffd700' : '#f88');
         return;
       }
       const res = pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
@@ -1790,9 +1794,10 @@
     srModeBtns.forEach(btnM => {
       btnM.onclick = () => {
         const next = btnM.dataset.m;
-        if (!['anchor', 'ring', 'wave'].includes(next)) return;
+        if (!['anchor', 'wave', 'quota'].includes(next)) return;
         cfg.shinraMode = next;
         if (next === 'wave') resetWaveState();
+        if (next === 'quota') resetQuotaState();
         saveCfg();
         if (cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false);
         renderShinraUI();
@@ -1801,15 +1806,19 @@
     });
 
     const setShinraDist = val => {
-      cfg.shinraAnchorDist = Math.min(2000, Math.max(0, Math.round(Number(val) || 0)));
+      cfg.shinraAnchorDist = Math.min(3000, Math.max(0, Math.round(Number(val) || 0)));
       saveCfg();
-      if ((cfg.shinraFollow || shinraState.anchors.length) && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
+      if (cfg.shinraMode === 'anchor' && (cfg.shinraFollow || shinraState.anchors.length) && inRunShinra()) {
+        pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
+      }
       renderShinraUI();
     };
     const setShinraAngleDeg = val => {
       cfg.shinraAngleDeg = Math.min(180, Math.max(0, Math.round(Number(val) || 0)));
       saveCfg();
-      if ((cfg.shinraFollow || shinraState.anchors.length) && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
+      if (cfg.shinraMode === 'anchor' && (cfg.shinraFollow || shinraState.anchors.length) && inRunShinra()) {
+        pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, true);
+      }
       renderShinraUI();
     };
     const setShinraFollow = checked => {
@@ -1817,30 +1826,53 @@
       saveCfg();
       if (typeof W.__D2ED?.syncLinkedState === 'function') W.__D2ED.syncLinkedState();
       renderShinraUI();
-      setSrFeedback(cfg.shinraFollow ? '座標跟隨人物：已開啟' : '座標跟隨人物：已關閉（固定原地）');
+      setSrFeedback(cfg.shinraFollow ? '跟隨人物：已開啟' : '跟隨人物：已關閉（固定座標）');
+    };
+    const setShinraRefillMode = mode => {
+      cfg.shinraRefillMode = mode === 'batch' ? 'batch' : 'topup';
+      saveCfg();
+      renderShinraUI();
+      setSrFeedback(cfg.shinraRefillMode === 'batch' ? '配額補怪：全滅再抓' : '配額補怪：死一補一');
     };
 
     D.getElementById('sr-dist-dec').onclick = () => setShinraDist(cfg.shinraAnchorDist - 50);
     D.getElementById('sr-dist-inc').onclick = () => setShinraDist(cfg.shinraAnchorDist + 50);
     D.getElementById('sr-ang-dec').onclick = () => setShinraAngleDeg(cfg.shinraAngleDeg - 5);
     D.getElementById('sr-ang-inc').onclick = () => setShinraAngleDeg(cfg.shinraAngleDeg + 5);
-    if (srFollowChk) srFollowChk.onchange = () => setShinraFollow(srFollowChk.checked);
-    D.getElementById('sr-ring-dec').onclick = () => { cfg.shinraRingRadius = Math.max(50, cfg.shinraRingRadius - 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false); renderShinraUI(); };
-    D.getElementById('sr-ring-inc').onclick = () => { cfg.shinraRingRadius = Math.min(2000, cfg.shinraRingRadius + 50); saveCfg(); if (cfg.shinraMode === 'ring' && cfg.shinraAuto && inRunShinra()) pullEnemies(cfg.shinraAnchorDist, cfg.shinraAngleDeg, false); renderShinraUI(); };
-    D.getElementById('sr-wave-dec').onclick = () => { cfg.shinraWaveBatch = Math.max(5, cfg.shinraWaveBatch - 5); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-wave-dec').onclick = () => { cfg.shinraWaveBatch = Math.max(1, cfg.shinraWaveBatch - 5); saveCfg(); renderShinraUI(); };
     D.getElementById('sr-wave-inc').onclick = () => { cfg.shinraWaveBatch = Math.min(200, cfg.shinraWaveBatch + 5); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-quota-dec').onclick = () => { cfg.shinraQuotaLimit = Math.max(1, cfg.shinraQuotaLimit - 5); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-quota-inc').onclick = () => { cfg.shinraQuotaLimit = Math.min(200, cfg.shinraQuotaLimit + 5); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-push-dec').onclick = () => { cfg.shinraPushDist = Math.max(0, cfg.shinraPushDist - 50); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-push-inc').onclick = () => { cfg.shinraPushDist = Math.min(3000, cfg.shinraPushDist + 50); saveCfg(); renderShinraUI(); };
+    D.getElementById('sr-delay-dec').onclick = () => {
+      cfg.shinraPullDelayMs = Math.max(SHINRA_MIN_INTERVAL_MS, cfg.shinraPullDelayMs - 50);
+      saveCfg();
+      if (cfg.shinraAuto) wrapSchedule(false);
+      renderShinraUI();
+    };
+    D.getElementById('sr-delay-inc').onclick = () => {
+      cfg.shinraPullDelayMs = Math.min(5000, cfg.shinraPullDelayMs + 50);
+      saveCfg();
+      if (cfg.shinraAuto) wrapSchedule(false);
+      renderShinraUI();
+    };
+    if (srFollowChk) srFollowChk.onchange = () => setShinraFollow(srFollowChk.checked);
+    if (srTopupChk) srTopupChk.onchange = () => setShinraRefillMode('topup');
+    if (srBatchChk) srBatchChk.onchange = () => setShinraRefillMode('batch');
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V10',
-      defaultDist: 200,
+      version: 'V11-AC',
+      defaultDist: 350,
       defaultAngleDeg: 45,
       waveTiers: WAVE_TIERS,
       setAnchor: setShinraAnchor,
       setMode: next => {
-        if (!['anchor', 'ring', 'wave'].includes(next)) return cfg.shinraMode;
+        if (!['anchor', 'wave', 'quota'].includes(next)) return cfg.shinraMode;
         cfg.shinraMode = next;
         if (next === 'wave') resetWaveState();
+        if (next === 'quota') resetQuotaState();
         saveCfg();
         renderShinraUI();
         return cfg.shinraMode;
@@ -1848,8 +1880,10 @@
       setDist: setShinraDist,
       setAngleDeg: setShinraAngleDeg,
       setFollow: setShinraFollow,
+      setRefillMode: setShinraRefillMode,
       pullEnemies,
       resetWaveState,
+      resetQuotaState,
       getPullIntervalMs,
       state: shinraState
     };
@@ -2110,328 +2144,6 @@
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const isVis = el => Boolean(el && el.offsetParent !== null && !el.closest('#ac-wrap'));
 
-    // ==================== 洽西自動打造模組 ====================
-    const crEssEl = D.getElementById('ac-cr-ess');
-    const crReloadEl = D.getElementById('ac-cr-reload');
-    const crClsEl = D.getElementById('ac-cr-cls');
-    const crSlotEl = D.getElementById('ac-cr-slot');
-    const crBaseToggleEl = D.getElementById('ac-cr-base-toggle');
-    const crBaseLblEl = D.getElementById('ac-cr-base-lbl');
-    const crBaseCntEl = D.getElementById('ac-cr-base-cnt');
-    const crBasesEl = D.getElementById('ac-cr-bases');
-    const crWantCntEl = D.getElementById('ac-cr-want-cnt');
-    const crClearEl = D.getElementById('ac-cr-clear');
-    const crAffixesEl = D.getElementById('ac-cr-affixes');
-    const crEssOptsEl = D.getElementById('ac-cr-ess-opts');
-    const crRerollEl = D.getElementById('ac-cr-reroll');
-    const crRhEl = D.getElementById('ac-cr-rh');
-    const crRaiseEl = D.getElementById('ac-cr-raise');
-    const crRdEl = D.getElementById('ac-cr-rd');
-    const crStopHitEl = D.getElementById('ac-cr-stophit');
-    const crSellEmptyEl = D.getElementById('ac-cr-sellempty');
-    const crBtnEl = D.getElementById('ac-cr-btn');
-    const crLogEl = D.getElementById('ac-cr-log');
-
-    const craftLogs = [];
-    const pushCraftLog = (msg, color = '#ccc') => {
-      const tm = new Date().toTimeString().slice(0, 8);
-      craftLogs.unshift('<div style="color:' + color + ';">[' + tm + '] ' + esc(msg) + '</div>');
-      if (craftLogs.length > 8) craftLogs.length = 8;
-      if (crLogEl) crLogEl.innerHTML = craftLogs.join('');
-    };
-
-    const syncCraftBtnUi = on => {
-      craftRunning = Boolean(on);
-      if (crBtnEl) {
-        crBtnEl.textContent = craftRunning ? '停止恰西自動打造 (運行中)' : '開始自動恰西打造';
-        crBtnEl.style.background = craftRunning ? '#2e6b3e' : '#7c3a10';
-        crBtnEl.style.borderColor = craftRunning ? '#4db86a' : '#d97706';
-      }
-    };
-    W.__acCraftStop = () => syncCraftBtnUi(false);
-
-    const waitCraft = async ms => {
-      for (let t = 0; t < ms && craftRunning; t += 200) await sleep(Math.min(200, ms - t));
-    };
-
-    crBaseToggleEl.onclick = () => {
-      const open = crBasesEl.style.display === 'none' || !crBasesEl.style.display;
-      crBasesEl.style.display = open ? 'flex' : 'none';
-      crBaseLblEl.textContent = (open ? '▼ ' : '▶ ') + '指定特定底材（預設全接受）';
-      centerPanel();
-    };
-
-    const getCraftEssences = cur => {
-      let hatred = 0, destruction = 0;
-      const list = cur?.save?.essences;
-      if (Array.isArray(list)) {
-        for (let i = 0; i < list.length; i++) {
-          const x = list[i];
-          if (!x) continue;
-          const cnt = Number(x.count) || 1;
-          if (x.base === 'Charged Essence of Hatred') hatred += cnt;
-          else if (x.base === 'Festering Essence of Destruction') destruction += cnt;
-        }
-      }
-      return { hatred, destruction };
-    };
-
-    let cachedItemArt = null;
-    const loadItemArtMod = async () => {
-      if (cachedItemArt) return cachedItemArt;
-      let uArt = '';
-      try {
-        const res = performance.getEntriesByType('resource');
-        for (let i = 0; i < res.length; i++) {
-          if (res[i].name && /\/itemArt-[^/?]+\.js/.test(res[i].name)) { uArt = res[i].name; break; }
-        }
-      } catch (e) {}
-      if (!uArt) {
-        try {
-          D.querySelectorAll('script[src]').forEach(s => { if (s.src && /\/itemArt-[^/?]+\.js/.test(s.src)) uArt = s.src; });
-        } catch (e) {}
-      }
-      if (!uArt) return null;
-      try { cachedItemArt = await import(uArt); return cachedItemArt; } catch (e) { return null; }
-    };
-
-    let cachedZhDict = null;
-    const loadZhDictMod = async () => {
-      if (cachedZhDict) return cachedZhDict;
-      let uZh = '';
-      try {
-        const res = performance.getEntriesByType('resource');
-        for (let i = 0; i < res.length; i++) {
-          if (res[i].name && /\/zh-TW-[^/?]+\.js/.test(res[i].name)) { uZh = res[i].name; break; }
-        }
-      } catch (e) {}
-      if (!uZh) {
-        try {
-          D.querySelectorAll('script[src]').forEach(s => { if (s.src && /\/zh-TW-[^/?]+\.js/.test(s.src)) uZh = s.src; });
-        } catch (e) {}
-      }
-      if (!uZh) return null;
-      try {
-        const m = await import(uZh);
-        cachedZhDict = (m && m.default && typeof m.default === 'object') ? m.default : null;
-        return cachedZhDict;
-      } catch (e) { return null; }
-    };
-
-    const normCraftSlot = tp => {
-      const s = String(tp || '').toLowerCase();
-      if (s === 'helm' || s === 'circ' || s === 'circlet' || s === 'pelt') return 'head';
-      if (s === 'armor' || s === 'torso') return 'body';
-      if (s === 'arrows' || s === 'bolts' || s === 'quiver') return 'quiver';
-      if (s === 'grim') return 'shield';
-      if (['weapon', 'shield', 'head', 'body', 'gloves', 'belt', 'boots', 'ring', 'amulet'].includes(s)) return s;
-      return 'weapon';
-    };
-
-    const baseZhCache = new Map();
-    const getBaseZh = (bs, tp) => {
-      if (cachedZhDict && cachedZhDict[bs]) return cachedZhDict[bs];
-      if (baseZhCache.has(bs)) return baseZhCache.get(bs);
-      let res = bs;
-      try {
-        const html = W.D2_ITEM_TOOLS?.renderItemTooltipHtml?.({ base: bs, name: bs, type: tp || 'weapon', rarity: 'normal', level: 1, mods: [], stats: [] });
-        if (html) {
-          const m = String(html).match(/class=["'][^"']*d2-tt-base[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-          if (m) {
-            const z = m[1].replace(/<[^>]+>/g, '').trim();
-            if (z && /[\u4e00-\u9fff]/.test(z) && !/^(武器|防具|護甲|護甲 \/ 衣服)$/.test(z)) res = z;
-          }
-        }
-      } catch (e) {}
-      if (res === bs) {
-        const lu = lookupZhByName(bs, false);
-        if (lu) res = lu;
-      }
-      baseZhCache.set(bs, res);
-      return res;
-    };
-
-    const craftAffixLabel = (aMod, aff, tp) => {
-      if (aff.kind === 'socket') return '凹槽打孔 (依階級給孔)';
-      let txt = '';
-      try {
-        const stats = aMod.Ci?.(aff, 3) || aff.stats?.map(s => ({ stat: s.stat, value: s.max, ...(s.param !== undefined ? { param: s.param } : {}) })) || [];
-        const mods = aMod.Dn ? aMod.Dn(stats) : [];
-        if (mods.length && W.D2_ITEM_TOOLS?.renderItemTooltipHtml) {
-          const html = W.D2_ITEM_TOOLS.renderItemTooltipHtml({ base: 'Ring', name: 'T', type: tp || 'ring', rarity: 'rare', level: 99, mods, stats: [] });
-          const dv = D.createElement('div');
-          dv.innerHTML = html || '';
-          const modEl = dv.querySelector('.d2-tt-mods');
-          if (modEl) {
-            const parts = Array.from(modEl.children).map(c => c.textContent.replace(/\s+/g, ' ').trim()).filter(Boolean);
-            if (parts.length) txt = parts.join(' / ');
-          }
-        }
-        if (!txt && mods.length) txt = mods.map(m => zhOf(m.stat) + ' ' + m.value).join(' / ');
-      } catch (e) {}
-      if (!txt && Array.isArray(aff.stats)) {
-        txt = aff.stats.map(s => zhOf(resolveSpecialStat(s.stat, s.param)) + ' ' + (s.max ?? '')).join(' / ');
-      }
-      return txt || aff.key;
-    };
-
-    const craftCatalogCache = new Map();
-    let currentCraftAffixes = [];
-
-    const renderCraftAffixList = () => {
-      const wanted = cfg.craft.wanted || {};
-      const wantCnt = Object.keys(wanted).filter(k => wanted[k]).length;
-      crWantCntEl.textContent = '已選: ' + wantCnt;
-      if (!currentCraftAffixes.length) { crAffixesEl.innerHTML = '<div style="color:#888;font-size:12px;">此部位暫無可用詞綴</div>'; return; }
-      const rows = [];
-      for (let i = 0; i < currentCraftAffixes.length; i++) {
-        const it = currentCraftAffixes[i];
-        const chk = Boolean(wanted[it.key]);
-        const tagCol = it.kind === 'unique' ? '#ffd700' : it.kind === 'socket' ? '#c084fc' : it.kind === 'recipe' ? '#fb7185' : '#7fd8be';
-        const tagTxt = it.kind === 'unique' ? '[暗金]' : it.kind === 'socket' ? '[打孔]' : it.kind === 'recipe' ? '[配方]' : '[一般]';
-        rows.push(
-          '<div class="ac-row"><label><input type="checkbox" class="ac-cr-achk" data-k="' + esc(it.key) + '" ' + (chk ? 'checked' : '') + '> ' +
-          '<span style="color:' + tagCol + ';font-size:11px;flex-shrink:0;">' + tagTxt + '</span>' +
-          '<span style="overflow:hidden;text-overflow:ellipsis;" title="' + esc(it.fromTxt) + '">' + esc(it.label) +
-          (it.fromTxt ? (' <span style="color:#999;font-size:11px;">(' + esc(it.fromTxt) + ')</span>') : '') + '</span></label></div>'
-        );
-      }
-      crAffixesEl.innerHTML = rows.join('');
-      crAffixesEl.querySelectorAll('.ac-cr-achk').forEach(el => {
-        el.onchange = () => {
-          const k = el.dataset.k;
-          if (el.checked) cfg.craft.wanted[k] = 1;
-          else delete cfg.craft.wanted[k];
-          crWantCntEl.textContent = '已選: ' + Object.keys(cfg.craft.wanted).filter(x => cfg.craft.wanted[x]).length;
-          saveCfg();
-        };
-      });
-    };
-
-    refreshCraftPanel = async () => {
-      const cur = G();
-      const ess = getCraftEssences(cur);
-      crEssEl.textContent = '憎恨:' + ess.hatred + ' | 毀滅:' + ess.destruction;
-      const [aMod, zhDict] = await Promise.all([loadItemArtMod(), loadZhDictMod()]);
-      if (!aMod || typeof aMod.di !== 'function' || typeof aMod.pi !== 'function') {
-        crBasesEl.innerHTML = '<span style="color:#f88;font-size:12px;">無法載入遊戲詞綴模組</span>';
-        return;
-      }
-      const cls = cfg.craft.cls || 'paladin';
-      const slot = cfg.craft.slot || 'body';
-      const allBases = aMod.di(cls) || [];
-      const slotBases = [];
-      for (let i = 0; i < allBases.length; i++) {
-        const bs = allBases[i];
-        const bInfo = aMod.b?.(bs);
-        const sl = normCraftSlot(bInfo?.type);
-        if (slot === 'all' || sl === slot) slotBases.push({ bs, itype: bInfo?.itype || sl, type: bInfo?.type || sl, label: getBaseZh(bs, bInfo?.type) });
-      }
-      const selBases = new Set(cfg.craft.bases || []);
-      const selCnt = slotBases.filter(x => selBases.has(x.bs)).length;
-      crBaseCntEl.textContent = selCnt > 0 ? ('已指定 ' + selCnt + ' 種') : '未指定';
-      crBaseCntEl.style.color = selCnt > 0 ? '#ffd700' : '#999';
-      crBasesEl.innerHTML = slotBases.length
-        ? slotBases.map(x => '<label class="ac-inl" style="font-size:12px;"><input type="checkbox" class="ac-cr-bchk" data-b="' + esc(x.bs) + '" ' + (selBases.has(x.bs) ? 'checked' : '') + '> ' + esc(x.label) + '</label>').join('')
-        : '<span style="color:#888;font-size:12px;">此部位無可用底材</span>';
-      crBasesEl.querySelectorAll('.ac-cr-bchk').forEach(el => {
-        el.onchange = () => {
-          const s = new Set(cfg.craft.bases || []);
-          if (el.checked) s.add(el.dataset.b);
-          else s.delete(el.dataset.b);
-          cfg.craft.bases = Array.from(s);
-          saveCfg(); refreshCraftPanel();
-        };
-      });
-      const chosenInSlot = slotBases.filter(x => selBases.has(x.bs));
-      const poolSrc = chosenInSlot.length ? chosenInSlot : slotBases;
-      const sampleBases = [];
-      const seenItype = new Set();
-      for (let i = 0; i < poolSrc.length; i++) {
-        const x = poolSrc[i];
-        if (!seenItype.has(x.itype) || chosenInSlot.length > 0) {
-          seenItype.add(x.itype);
-          sampleBases.push(x);
-          if (sampleBases.length >= 16) break;
-        }
-      }
-      const cKey = cls + '|' + slot + '|' + sampleBases.map(x => x.bs).join(',');
-      if (craftCatalogCache.has(cKey)) { currentCraftAffixes = craftCatalogCache.get(cKey); renderCraftAffixList(); return; }
-      const affMap = new Map();
-      for (let i = 0; i < sampleBases.length; i++) {
-        const sb = sampleBases[i];
-        const list = aMod.pi(sb.bs, cls, false, 1) || [];
-        for (let j = 0; j < list.length; j++) {
-          const aff = list[j];
-          if (!aff || !aff.key || affMap.has(aff.key)) continue;
-          const fromTxt = Array.isArray(aff.from) && aff.from.length
-            ? aff.from.slice(0, 2).map(fn => (zhDict && zhDict[fn]) || lookupZhByName(fn, true) || fn).join('/') : '';
-          affMap.set(aff.key, { key: aff.key, kind: aff.kind || 'affix', label: craftAffixLabel(aMod, aff, sb.type), fromTxt });
-        }
-      }
-      const order = { unique: 0, socket: 1, recipe: 2, affix: 3 };
-      currentCraftAffixes = Array.from(affMap.values()).sort((a, b) => (order[a.kind] ?? 9) - (order[b.kind] ?? 9));
-      craftCatalogCache.set(cKey, currentCraftAffixes);
-      renderCraftAffixList();
-    };
-
-    crReloadEl.onclick = () => { craftCatalogCache.clear(); refreshCraftPanel(); centerPanel(); };
-    crClsEl.onchange = () => { cfg.craft.cls = crClsEl.value; cfg.craft.bases = []; saveCfg(); refreshCraftPanel(); };
-    crSlotEl.onchange = () => { cfg.craft.slot = crSlotEl.value; cfg.craft.bases = []; saveCfg(); refreshCraftPanel(); };
-    crClearEl.onclick = () => { cfg.craft.wanted = {}; saveCfg(); renderCraftAffixList(); };
-    mPaneCraft.querySelectorAll('input[name="ac-cr-mode"]').forEach(r => {
-      r.onchange = () => { if (!r.checked) return; cfg.craft.mode = r.value === 'craft' ? 'craft' : 'farm'; crEssOptsEl.style.opacity = cfg.craft.mode === 'craft' ? '1' : '0.5'; saveCfg(); };
-    });
-    crRerollEl.onchange = () => { cfg.craft.useReroll = crRerollEl.checked; saveCfg(); };
-    crRhEl.onchange = () => { cfg.craft.reserveHatred = Math.max(0, parseInt(crRhEl.value, 10) || 0); crRhEl.value = cfg.craft.reserveHatred; saveCfg(); };
-    crRaiseEl.onchange = () => { cfg.craft.useRaise = crRaiseEl.checked; saveCfg(); };
-    crRdEl.onchange = () => { cfg.craft.reserveDestruct = Math.max(0, parseInt(crRdEl.value, 10) || 0); crRdEl.value = cfg.craft.reserveDestruct; saveCfg(); };
-    crStopHitEl.onchange = () => { cfg.craft.stopOnHit = crStopHitEl.checked; saveCfg(); };
-    crSellEmptyEl.onchange = () => { cfg.craft.sellEmptyCraft = crSellEmptyEl.checked; saveCfg(); };
-
-    const isEmptyCraftItem = it => {
-      if (!it || typeof it !== 'object' || it.rarity !== 'crafted') return false;
-      if (Array.isArray(it.craft?.lines)) return it.craft.lines.length === 0;
-      const noStats = !Array.isArray(it.stats) || it.stats.length === 0;
-      const noMods = !Array.isArray(it.mods) || it.mods.every(m => m && m.implicit);
-      return noStats && noMods;
-    };
-
-    const hasUnclaimedCraft = (cur, clsId) => {
-      if (!cur || !cur.craftWaitingNote?.()) return false;
-      const cState = cur.save?.crafts?.[clsId];
-      if (!cState) return true;
-      if (cState.claimed) return false;
-      return Boolean(cState.won || (Array.isArray(cState.steps) && cState.steps.length > 0));
-    };
-
-    const cleanEmptyCraftItems = async (cur, clsId, skipIds) => {
-      if (!cfg.craft.sellEmptyCraft || !cur || typeof cur.act !== 'function') return 0;
-      let soldCnt = 0;
-      for (let guard = 0; guard < 30 && craftRunning; guard++) {
-        const inv = cur.save?.inventoryByClass?.[clsId];
-        if (!Array.isArray(inv)) break;
-        const target = inv.find(it => isEmptyCraftItem(it) && it.id && !skipIds.has(it.id));
-        if (!target) break;
-        let done = false;
-        const res = cur.act({ kind: 'sell', cls: clsId, item: target.id }, () => { done = true; });
-        if (res?.ok) {
-          soldCnt++;
-          try { if (res.done) cur.sold?.(target, res.done.price, res.done.soj, clsId); } catch (e) {}
-          await waitCraft(120);
-        } else if (res?.error === 'pending') {
-          for (let w = 0; w < 20 && craftRunning && !done; w++) await waitCraft(150);
-          const stillInBag = (cur.save?.inventoryByClass?.[clsId] || []).some(x => x && x.id === target.id);
-          if (!stillInBag) soldCnt++;
-          else skipIds.add(target.id);
-        } else {
-          skipIds.add(target.id);
-        }
-      }
-      if (soldCnt > 0) pushCraftLog('已自動賣出 ' + soldCnt + ' 件空詞綴打造裝', '#9fd3ff');
-      return soldCnt;
-    };
-
     const autoResume = cur => {
       if (!cfg.antiPause || !cur) return false;
       if (cur.state === 'playing') {
@@ -2461,201 +2173,6 @@
       return true;
     };
 
-    const runAutoCraft = async () => {
-      let runsDone = 0, runBaseOk = false, runAffixHits = 0, isRefillRun = false, abortRunBySmith = false, stopAtCamp = false, claimRetry = 0;
-      const sellSkipIds = new Set();
-      const [aMod] = await Promise.all([loadItemArtMod(), loadZhDictMod()]);
-      if (!currentCraftAffixes.length) await refreshCraftPanel();
-      const kindMap = new Map(currentCraftAffixes.map(x => [x.key, x.kind]));
-      const getGoalFlags = () => {
-        const hasAffix = Object.keys(cfg.craft.wanted || {}).some(k => cfg.craft.wanted[k]);
-        const hasBase = (cfg.craft.bases || []).length > 0;
-        return { hasAffix, hasBase, baseOnlyRush: Boolean(cfg.craft.mode === 'craft' && hasBase && !hasAffix) };
-      };
-      const checkEssLow = ess => {
-        const gf = getGoalFlags();
-        return Boolean(
-          (cfg.craft.useReroll && (gf.hasAffix || gf.hasBase) && ess.hatred < cfg.craft.reserveHatred) ||
-          (cfg.craft.useRaise && gf.hasAffix && ess.destruction < cfg.craft.reserveDestruct)
-        );
-      };
-      try {
-        while (craftRunning) {
-          const cur = G();
-          if (!cur) { pushCraftLog('找不到遊戲實例，已停止', '#f88'); break; }
-          const blockedMsg = getBlockedMode(cur);
-          if (blockedMsg) { pushCraftLog(blockedMsg, '#ff9e7d'); break; }
-          if (cfg.running) { pushCraftLog('自動掛機運行中，已停止打造', '#f88'); break; }
-          if (autoResume(cur)) { await waitCraft(300); continue; }
-
-          if (cur.state === 'town' || cur.state === 'camp') {
-            const clsId = cur.kit?.id || cur.world?.player?.cls || cfg.craft.cls || 'barbarian';
-            await cleanEmptyCraftItems(cur, clsId, sellSkipIds);
-            if (!craftRunning) break;
-            if (cur.craftCollecting) { await waitCraft(400); continue; }
-            if (cur.craftCollect && hasUnclaimedCraft(cur, clsId)) {
-              try {
-                const claimed = cur.craftCollect();
-                if (claimed) {
-                  claimRetry = 0;
-                  pushCraftLog('已領取完成品！', '#7f9');
-                  await cleanEmptyCraftItems(cur, clsId, sellSkipIds);
-                  if (!craftRunning) break;
-                } else if (cur.craftCollecting) { await waitCraft(450); continue; }
-              } catch (e) {}
-            }
-            if (stopAtCamp && !cur.craftCollecting) {
-              if (hasUnclaimedCraft(cur, clsId)) {
-                if (claimRetry < 3) { claimRetry++; await waitCraft(700); continue; }
-                pushCraftLog('已打到目標！請清出背包空間後手動領取裝備', '#ffd700');
-              } else { pushCraftLog('已打到目標並領取裝備，停止打造！', '#7f9'); }
-              break;
-            }
-            if (hasUnclaimedCraft(cur, clsId) && !cur.craftCollecting) {
-              if (claimRetry < 3) { claimRetry++; await waitCraft(700); continue; }
-              pushCraftLog('尚有未領取裝備（可能背包已滿或待同步），已停止打造', '#ff7b7b');
-              break;
-            }
-            claimRetry = 0;
-            const ess = getCraftEssences(cur);
-            const gf = getGoalFlags();
-            isRefillRun = cfg.craft.mode === 'farm' || checkEssLow(ess);
-            abortRunBySmith = false; runBaseOk = false; runAffixHits = 0; stopAtCamp = false;
-            setStatus(cfg.craft.mode === 'farm' ? '只打鐵匠 存底材' : '恰西打造中');
-            cur.startAt?.(cur.kit, { kind: 'craft' });
-            for (let w = 0; w < 15 && craftRunning && (cur.state === 'town' || cur.state === 'camp'); w++) await waitCraft(250);
-            continue;
-          }
-
-          if (cur.state === 'levelUp') {
-            const pickDom = D.getElementById('craft-pick');
-            const view = cur.craftPickView?.();
-            const st = cur.world?.craft?.state;
-            const cards = pickDom ? Array.from(pickDom.querySelectorAll('.craft-card')) : [];
-            if (!pickDom || !view || !st || !Array.isArray(st.offer) || !cards.length) { await waitCraft(300); continue; }
-            await waitCraft(750);
-            if (!craftRunning || cur.state !== 'levelUp') continue;
-            const gf = getGoalFlags();
-            const isBasePhase = !st.picks || st.picks.length === 0;
-            if (isBasePhase) {
-              const wantedBases = new Set(cfg.craft.bases || []);
-              const wantSlot = cfg.craft.slot || 'body';
-              let bestIdx = 0, bestScore = -1, hitTarget = false;
-              for (let i = 0; i < st.offer.length; i++) {
-                const bName = st.offer[i].line;
-                const bSl = aMod?.b ? normCraftSlot(aMod.b(bName)?.type) : '';
-                let sc = 0;
-                if (wantedBases.size > 0 && wantedBases.has(bName)) { sc = 1000; hitTarget = true; }
-                else if (wantSlot === 'all' || bSl === wantSlot) { sc = wantedBases.size === 0 ? 500 : 100; if (wantedBases.size === 0) hitTarget = true; }
-                if (sc > bestScore) { bestScore = sc; bestIdx = i; }
-              }
-              const rerollBtn = pickDom.querySelector('.craft-reroll');
-              if (!isRefillRun && !hitTarget && cfg.craft.mode === 'craft' && cfg.craft.useReroll && (view.hatred || 0) >= cfg.craft.reserveHatred && rerollBtn && !rerollBtn.disabled) {
-                rerollBtn.click(); await waitCraft(600); continue;
-              }
-              if (!hitTarget && !isRefillRun) abortRunBySmith = true;
-              if (cards[bestIdx]) {
-                const chosenBase = st.offer[bestIdx].line;
-                const chosenSl = aMod?.b ? normCraftSlot(aMod.b(chosenBase)?.type) : '';
-                if (wantedBases.size > 0 ? wantedBases.has(chosenBase) : (wantSlot === 'all' || chosenSl === wantSlot)) runBaseOk = true;
-                cards[bestIdx].click(); await waitCraft(550);
-              }
-              continue;
-            }
-            const leaveBtn = pickDom.querySelector('.craft-leave');
-            if ((isRefillRun || abortRunBySmith || gf.baseOnlyRush) && leaveBtn && !leaveBtn.disabled) {
-              leaveBtn.click(); await waitCraft(600); continue;
-            }
-            const wanted = cfg.craft.wanted || {};
-            let bestIdx = 0, bestScore = -1, hasGoodHit = false;
-            for (let i = 0; i < st.offer.length; i++) {
-              const o = st.offer[i];
-              if (wanted[o.line]) hasGoodHit = true;
-              const knd = kindMap.get(o.line) || (o.line === 's' ? 'socket' : '');
-              const kSc = knd === 'unique' ? 400 : knd === 'socket' ? 300 : knd === 'recipe' ? 200 : 100;
-              const sc = (wanted[o.line] ? 10000 : 0) + kSc + (o.tier || 0) * 20;
-              if (sc > bestScore) { bestScore = sc; bestIdx = i; }
-            }
-            const rerollBtn = pickDom.querySelector('.craft-reroll');
-            if (!isRefillRun && !abortRunBySmith && cfg.craft.mode === 'craft' && cfg.craft.useReroll && gf.hasAffix && !hasGoodHit && (view.hatred || 0) >= cfg.craft.reserveHatred && rerollBtn && !rerollBtn.disabled) {
-              rerollBtn.click(); await waitCraft(600); continue;
-            }
-            const chosen = st.offer[bestIdx];
-            const cardView = view.cards?.[bestIdx];
-            const raiseBtn = pickDom.querySelector('.craft-raise');
-            if (!isRefillRun && !abortRunBySmith && cfg.craft.mode === 'craft' && cfg.craft.useRaise && wanted[chosen.line] && (chosen.tier || 0) < 3 && cardView?.raise && raiseBtn && !raiseBtn.disabled) {
-              const cost = Number(cardView.cost || 1);
-              const dest = Number(view.destruction || 0);
-              if (dest >= cfg.craft.reserveDestruct && dest >= cost) {
-                if (!pickDom.classList.contains('raising')) raiseBtn.click();
-                await waitCraft(250);
-                if (cards[bestIdx] && !cards[bestIdx].disabled) {
-                  cards[bestIdx].click(); runAffixHits++; await waitCraft(500); continue;
-                }
-              }
-            }
-            if (pickDom.classList.contains('raising') && raiseBtn) { raiseBtn.click(); await waitCraft(200); }
-            if (cards[bestIdx]) {
-              if (wanted[chosen.line]) runAffixHits++;
-              cards[bestIdx].click(); await waitCraft(550);
-            }
-            continue;
-          }
-
-          if (cur.state === 'playing') {
-            const gf = getGoalFlags();
-            if (cur.world?.craft?.won && cur.clearing?.exits && Array.isArray(cur.clearing?.ways)) {
-              const clsId = cur.kit?.id || cur.world?.player?.cls || cfg.craft.cls || 'barbarian';
-              await cleanEmptyCraftItems(cur, clsId, sellSkipIds);
-              if (!craftRunning) break;
-              runsDone++;
-              const isGoalMet = cfg.craft.mode === 'farm'
-                ? (gf.hasBase && runBaseOk)
-                : (!isRefillRun && !abortRunBySmith && runBaseOk && (gf.hasAffix ? runAffixHits > 0 : gf.hasBase));
-              if (cfg.craft.stopOnHit && isGoalMet) {
-                stopAtCamp = true;
-                cur.command?.('exitPortal', 0); await waitCraft(1200); continue;
-              }
-              const essNow = getCraftEssences(cur);
-              if (isRefillRun || abortRunBySmith || cfg.craft.mode === 'farm' || checkEssLow(essNow)) {
-                cur.command?.('exitPortal', 0); await waitCraft(1200); continue;
-              }
-              let agIdx = cur.clearing.ways.indexOf('again');
-              if (agIdx < 0) { await waitCraft(700); agIdx = cur.clearing.ways.indexOf('again'); }
-              runBaseOk = false; runAffixHits = 0; abortRunBySmith = false;
-              cur.command?.('exitPortal', agIdx >= 0 ? agIdx : 0); await waitCraft(1200); continue;
-            }
-            setStatus('恰西打造戰鬥中 (波次 ' + ((cur.world?.craft?.wave || 0) + 1) + '/7)');
-            await waitCraft(400); continue;
-          }
-
-          if (cur.state === 'dead') {
-            if (!cur.world?.craft?.won) cur.toMenu?.();
-            await waitCraft(1000); continue;
-          }
-          await waitCraft(400);
-        }
-      } catch (e) {
-        pushCraftLog('執行異常：' + (e && e.message ? e.message : e), '#f88');
-      } finally {
-        syncCraftBtnUi(false);
-        const cur = G();
-        if (cur) setStatus(cur.state === 'town' || cur.state === 'camp' ? '村莊待命' : '待命');
-      }
-    };
-
-    crBtnEl.onclick = () => {
-      if (craftRunning) { syncCraftBtnUi(false); pushCraftLog('已手動停止恰西打造', '#ffd700'); return; }
-      if (cfg.running) { pushCraftLog('請先停止「自動掛機」再啟動恰西打造', '#f88'); return; }
-      const cur = G();
-      const blockedMsg = getBlockedMode(cur);
-      if (blockedMsg) { pushCraftLog(blockedMsg, '#ff9e7d'); return; }
-      if (!cur || (cur.state !== 'town' && cur.state !== 'camp')) { pushCraftLog('請先回到營地再啟動恰西打造', '#f88'); return; }
-      syncCraftBtnUi(true);
-      pushCraftLog('啟動恰西自動打造...', '#ffa500');
-      runAutoCraft();
-    };
-
     W.__acTryResume = () => { try { const cur = G(); if (cur) autoResume(cur); } catch (e) {} };
 
     const stopBotLoop = reasonMsg => {
@@ -2673,7 +2190,6 @@
       if (cfg.running) { stopBotLoop('已停止'); return; }
       const blockedMsg = getBlockedMode(G());
       if (blockedMsg) { setStatus(blockedMsg); return; }
-      if (craftRunning) W.__acCraftStop?.();
       cfg.balanceKeys = bkeyEl.checked;
       cfg.autoOrgan = autoOrganEl.checked;
       cfg.autoTristram = autoTristramEl.checked;
@@ -3066,18 +2582,13 @@
         const blockedMsg = getBlockedMode(cur);
         if (blockedMsg) {
           if (cfg.running) stopBotLoop(blockedMsg);
-          if (craftRunning) W.__acCraftStop?.();
           setStatus(blockedMsg);
           return;
         }
         applyLowPower();
         dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 結束:' + (cur && cur.runOver ? '是' : '否');
         if (cur && keyInfoEl) renderKeyInfoText(getKeyCounts(cur));
-        if (cur && mPaneCraft.style.display !== 'none' && !craftRunning) {
-          const ess = getCraftEssences(cur);
-          crEssEl.textContent = '憎恨:' + ess.hatred + ' | 毀滅:' + ess.destruction;
-        }
-        if (!cfg.running || craftRunning) return;
+        if (!cfg.running) return;
         if (!cur) return setStatus('尋找遊戲實例...');
         if (autoResume(cur)) return;
 
@@ -3118,7 +2629,7 @@
         }
 
         if (cur.state === 'playing') {
-          if (cur.clearing?.exits && Array.isArray(cur.clearing?.ways) && cur.clearing.ways.length > 0 && !cur.world?.craft) {
+          if (cur.clearing?.exits && Array.isArray(cur.clearing?.ways) && cur.clearing.ways.length > 0) {
             const now = Date.now();
             if (now - lastPortalAt >= 1800) {
               if (hasPendingImportantDrop(cur)) { setStatus('等待吸取地上重要掉落...'); return; }
