@@ -103,11 +103,12 @@
       quiver: { label: '箭袋 / 弩箭 (黃)', t: 'quiver', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v12';
+    const CFG_KEY = 'ac_cfg_v12_2';
     let saved = null;
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v12') ||
         localStorage.getItem('ac_cfg_v11') ||
         localStorage.getItem('ac_cfg_v10') ||
         localStorage.getItem('ac_cfg_v9') ||
@@ -213,8 +214,7 @@
       pickCodex: true,
       keepEthereal: false,
       balanceKeys: true,
-      autoOrgan: false,
-      autoTristram: false,
+      autoTorch: false,
       stopOnFullInv: false,
       mode: 'highest',
       replayFloor: 4,
@@ -242,6 +242,10 @@
       ? rawSavedMode
       : (['anchor', 'wave', 'quota'].includes(legacyShinraMode) ? legacyShinraMode : 'anchor');
 
+    const initTorch = saved?.autoTorch !== undefined
+      ? Boolean(saved.autoTorch)
+      : Boolean(saved?.autoOrgan || saved?.autoTristram || saved?.autoUber);
+
     const cfg = {
       ...defCfg,
       ...(saved && typeof saved === 'object' ? saved : {}),
@@ -254,8 +258,7 @@
       pickCodex: saved?.pickCodex !== undefined ? Boolean(saved.pickCodex) : true,
       keepEthereal: Boolean(saved?.keepEthereal),
       balanceKeys: saved?.balanceKeys !== undefined ? Boolean(saved.balanceKeys) : true,
-      autoOrgan: saved?.autoOrgan !== undefined ? Boolean(saved.autoOrgan) : Boolean(saved?.autoUber),
-      autoTristram: Boolean(saved?.autoTristram),
+      autoTorch: initTorch,
       stopOnFullInv: Boolean(saved?.stopOnFullInv),
       mode: saved?.mode === 'replay' ? 'replay' : 'highest',
       replayFloor: Math.max(1, parseInt(saved?.replayFloor, 10) || 4),
@@ -263,7 +266,7 @@
       dim: Boolean(saved?.dim),
       fabPos: { left: Number(rawFabPos.left) || 12, top: Number(rawFabPos.top) || 12 },
       lootOn: saved?.lootOn !== undefined ? Boolean(saved.lootOn) : true,
-      gearMode: ['all', 'usr', 'filter'].includes(saved?.gearMode) ? saved.gearMode : 'all',
+      gearMode: ['all', 'filter'].includes(saved?.gearMode) ? saved.gearMode : 'all',
       nameKws: Array.isArray(saved?.nameKws) ? saved.nameKws.slice(0, 20).map(s => String(s).trim()).filter(Boolean) : [],
       filterGroups: initGroups,
       shinraAuto: typeof saved?.shinraAuto === 'boolean' ? saved.shinraAuto : legacyShinraAuto,
@@ -307,8 +310,7 @@
           pickCodex: cfg.pickCodex,
           keepEthereal: cfg.keepEthereal,
           balanceKeys: cfg.balanceKeys,
-          autoOrgan: cfg.autoOrgan,
-          autoTristram: cfg.autoTristram,
+          autoTorch: cfg.autoTorch,
           stopOnFullInv: cfg.stopOnFullInv,
           mode: cfg.mode,
           replayFloor: cfg.replayFloor,
@@ -1046,7 +1048,7 @@
       return '';
     };
 
-    // ==================== 神羅天征 V12 核心引擎 ====================
+    // ==================== 神羅天征 V12.2 核心引擎 ====================
     const SHINRA_BASE_ANGLE = 0;
     const WAVE_TIERS = [500, 300, 100];
     const SHINRA_MIN_INTERVAL_MS = 50;
@@ -1281,184 +1283,182 @@
 
     const stTag = D.createElement('style');
     stTag.textContent =
-      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:13.5px/1.45 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;transform-origin:top left;color-scheme:dark;accent-color:#e5b869;}' +
-      '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:13.5px;min-height:30px;padding:3px 6px;}' +
-      '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:16px;height:16px;flex-shrink:0;margin:0;cursor:pointer;}' +
+      '#ac-wrap{position:fixed;top:12px;left:12px;z-index:2147483647;pointer-events:auto;font:13px/1.4 system-ui,-apple-system,sans-serif;user-select:none;-webkit-user-select:none;transform-origin:top left;color-scheme:dark;accent-color:#e5b869;}' +
+      '#ac-wrap input[type="text"],#ac-wrap input[type="number"],#ac-wrap select{user-select:text;-webkit-user-select:text;background:#222;color:#fff;border:1px solid #666;border-radius:4px;box-sizing:border-box;touch-action:manipulation;font-size:13px;min-height:28px;padding:2px 5px;}' +
+      '#ac-wrap input[type="checkbox"],#ac-wrap input[type="radio"]{width:15px;height:15px;flex-shrink:0;margin:0;cursor:pointer;}' +
       '#ac-wrap label{cursor:pointer;}' +
-      '#ac-wrap button{cursor:pointer;border-radius:5px;touch-action:manipulation;font-size:13px;white-space:nowrap;flex-shrink:0;box-sizing:border-box;}' +
-      '.ac-chk{display:flex;align-items:center;gap:7px;line-height:1.35;}' +
-      '.ac-inl{display:inline-flex;align-items:center;gap:6px;line-height:1.35;}' +
-      '#ac-fab{display:none;width:auto;min-width:74px;height:38px;padding:0 12px;border-radius:19px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:13.5px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 10px rgba(0,0,0,0.65);}' +
-      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:9px 10px;width:clamp(312px,92vw,520px);max-width:calc(100vw - 12px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
-      '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:7px;font-weight:bold;font-size:14.5px;color:#e5b869;cursor:move;touch-action:none;padding-bottom:6px;border-bottom:1px solid #3a3020;}' +
-      '.ac-tb{cursor:pointer;color:#ddd;padding:2px 8px;min-height:24px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:12px;white-space:nowrap;flex-shrink:0;touch-action:manipulation;}' +
-      '.ac-tab{flex:1 1 0;min-width:0;padding:7px 4px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+      '#ac-wrap button{cursor:pointer;border-radius:5px;touch-action:manipulation;font-size:12.5px;white-space:nowrap;flex-shrink:0;box-sizing:border-box;}' +
+      '.ac-chk{display:flex;align-items:center;gap:6px;line-height:1.3;}' +
+      '.ac-inl{display:inline-flex;align-items:center;gap:5px;line-height:1.3;}' +
+      '#ac-fab{display:none;width:auto;min-width:74px;height:36px;padding:0 11px;border-radius:18px;background:rgba(18,18,22,0.95);color:#e5b869;border:2px solid #8c6d3f;align-items:center;justify-content:center;font-weight:bold;font-size:13px;white-space:nowrap;cursor:move;touch-action:none;-webkit-tap-highlight-color:transparent;box-shadow:0 3px 10px rgba(0,0,0,0.65);}' +
+      '#ac-panel{background:rgba(16,16,20,0.96);color:#f2e9d8;border:1px solid #8c6d3f;border-radius:8px;padding:8px 9px;width:clamp(288px,88vw,410px);max-width:calc(100vw - 10px);box-sizing:border-box;max-height:82vh;max-height:82dvh;overflow-y:auto;overflow-x:hidden;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;box-shadow:0 6px 20px rgba(0,0,0,0.8);transition:opacity 0.15s;}' +
+      '#ac-drag{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;font-weight:bold;font-size:14px;color:#e5b869;cursor:move;touch-action:none;padding-bottom:5px;border-bottom:1px solid #3a3020;}' +
+      '.ac-tb{cursor:pointer;color:#ddd;padding:2px 7px;min-height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #666;border-radius:4px;font-size:11.5px;white-space:nowrap;flex-shrink:0;touch-action:manipulation;}' +
+      '.ac-tab{flex:1 1 0;min-width:0;padding:6px 3px;background:#1e1e1e;color:#ddd;border:1px solid #4a4a4a;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
       '.ac-tab.on{background:#3a2e19;color:#ffd700;border-color:#8c6d3f;font-weight:bold;}' +
-      '.ac-box{border:1px solid #382e1e;background:#121216;border-radius:6px;padding:7px 8px;margin-bottom:7px;}' +
+      '.ac-box{border:1px solid #382e1e;background:#121216;border-radius:6px;padding:6px 7px;margin-bottom:6px;}' +
       '.ac-w{width:100%;}' +
-      '.ac-row{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 0;border-bottom:1px solid #222;}' +
-      '.ac-row label{flex:1;min-width:0;display:flex;align-items:center;gap:6px;font-size:13px;}' +
-      '.ac-kw-tag{display:inline-flex;align-items:center;gap:5px;background:#2b2315;border:1px solid #755b32;color:#ffd700;padding:3px 8px;border-radius:12px;font-size:12.5px;max-width:100%;}' +
-      '.ac-grp-tag{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#172721;border:1px solid #356b53;color:#b2f5d6;padding:5px 8px;border-radius:6px;font-size:12.5px;line-height:1.35;}' +
-      '.ac-kw-del{cursor:pointer;color:#f88;font-weight:bold;padding:0 4px;font-size:15px;line-height:1;flex-shrink:0;}' +
-      '#ac-kw-drop{display:none;max-height:170px;overflow-y:auto;border:1px solid #5a4929;background:#19191d;border-radius:4px;margin-top:5px;}' +
-      '.ac-kw-opt{padding:7px 8px;font-size:12.5px;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:8px;}' +
+      '.ac-row{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:4px 0;border-bottom:1px solid #222;}' +
+      '.ac-row label{flex:1;min-width:0;display:flex;align-items:center;gap:5px;font-size:12.5px;}' +
+      '.ac-kw-tag{display:inline-flex;align-items:center;gap:4px;background:#2b2315;border:1px solid #755b32;color:#ffd700;padding:2px 7px;border-radius:12px;font-size:12px;max-width:100%;}' +
+      '.ac-grp-tag{display:flex;align-items:center;justify-content:space-between;gap:6px;background:#172721;border:1px solid #356b53;color:#b2f5d6;padding:4px 7px;border-radius:6px;font-size:12px;line-height:1.3;}' +
+      '.ac-kw-del{cursor:pointer;color:#f88;font-weight:bold;padding:0 3px;font-size:14px;line-height:1;flex-shrink:0;}' +
+      '#ac-kw-drop{display:none;max-height:150px;overflow-y:auto;border:1px solid #5a4929;background:#19191d;border-radius:4px;margin-top:4px;}' +
+      '.ac-kw-opt{padding:6px 7px;font-size:12px;cursor:pointer;border-bottom:1px solid #26262b;display:flex;justify-content:space-between;gap:6px;}' +
       '.ac-kw-opt:hover{background:#2d2518;color:#ffd700;}' +
-      '#d2-affix-box{max-height:min(300px,32dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:6px 8px;margin-bottom:6px;background:#111;border-radius:4px;}' +
-      '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #232018;flex-wrap:wrap;}' +
+      '#d2-affix-box{max-height:min(260px,30dvh);overflow-y:auto;touch-action:pan-y;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border:1px solid #332b1c;padding:5px 6px;margin-bottom:5px;background:#111;border-radius:4px;}' +
+      '.ac-sr-ctrl{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 0;border-bottom:1px solid #232018;flex-wrap:wrap;}' +
       '.ac-sr-ctrl:last-child{border-bottom:none;}' +
-      '.ac-step-btn{min-width:42px;height:28px;padding:0 7px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;font-size:12px;}' +
+      '.ac-step-btn{min-width:38px;height:26px;padding:0 6px;background:#26221b;color:#ffd700;border:1px solid #6e5a35;font-weight:bold;font-size:11.5px;}' +
       '.ac-step-btn:active{background:#3d3527;}' +
-      '.ac-sr-mode{flex:1 1 0;min-width:0;padding:7px 5px;background:#1d1d22;color:#ccc;border:1px solid #4a4a52;font-weight:bold;font-size:12.5px;}' +
+      '.ac-sr-mode{flex:1 1 0;min-width:0;padding:6px 4px;background:#1d1d22;color:#ccc;border:1px solid #4a4a52;font-weight:bold;font-size:12px;}' +
       '.ac-sr-mode.on{background:#1b382c;color:#7fd8be;border-color:#3d8c5a;}';
     wrap.appendChild(stTag);
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V12助手';
+    fab.textContent = 'V12.2助手';
 
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V12爬塔助手</span>' +
-      '<span style="display:flex;gap:4px;flex-shrink:0;">' +
+      '<div id="ac-drag"><span>:: V12.2爬塔助手</span>' +
+      '<span style="display:flex;gap:3px;flex-shrink:0;">' +
       '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
       '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
       '<span id="ac-op" class="ac-tb" data-nodrag="1" style="color:#9fd3ff;">透</span>' +
       '<span id="ac-min" class="ac-tb" data-nodrag="1" style="color:#ffd700;">－</span></span></div>' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:#bbb;margin-bottom:6px;font-family:monospace;flex-wrap:wrap;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:5px;font-size:11.5px;color:#bbb;margin-bottom:5px;font-family:monospace;flex-wrap:wrap;">' +
       '<span id="ac-debug">連線:' + (g ? '正常' : '尋找中') + ' | 狀態:' + (g ? g.state : '-') + '</span>' +
       '<span id="ac-state" style="color:#7fd8be;font-weight:bold;">待命</span></div>' +
-      '<div style="display:flex;gap:4px;margin-bottom:7px;">' +
+      '<div style="display:flex;gap:4px;margin-bottom:6px;">' +
       '<button id="ac-mtab-bot" class="ac-tab on">自動爬層</button>' +
       '<button id="ac-mtab-loot" class="ac-tab">詞綴過濾</button>' +
       '<button id="ac-mtab-shinra" class="ac-tab">神羅天征</button></div>' +
 
       // === 分頁 1：自動爬層 ===
       '<div id="ac-mpane-bot">' +
-      '<div style="margin-bottom:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;">' +
+      '<div style="margin-bottom:5px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;">' +
       '<label class="ac-inl"><input type="radio" name="ac-mode" value="highest" ' + (cfg.mode === 'highest' ? 'checked' : '') + '> 衝最高層</label>' +
-      '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:52px;"> 層</label></div>' +
+      '<label class="ac-inl"><input type="radio" name="ac-mode" value="replay" ' + (cfg.mode === 'replay' ? 'checked' : '') + '> 重玩第 <input id="ac-floor" type="number" inputmode="numeric" value="' + cfg.replayFloor + '" min="1" style="width:48px;"> 層</label></div>' +
       '<label class="ac-chk" style="margin-bottom:4px;color:#ffd700;"><input type="checkbox" id="ac-bkey" ' + (cfg.balanceKeys ? 'checked' : '') + '> 依鑰匙缺口補平衡 (恐懼/憎恨/毀滅)</label>' +
-      '<label class="ac-chk" style="margin-bottom:4px;color:#ffb86c;"><input type="checkbox" id="ac-auto-organ" ' + (cfg.autoOrgan ? 'checked' : '') + '> 鑰匙齊全自動打器官 (回村開紅門)</label>' +
-      '<label class="ac-chk" style="margin-bottom:4px;color:#ff7b7b;"><input type="checkbox" id="ac-auto-tristram" ' + (cfg.autoTristram ? 'checked' : '') + '> 器官齊全自動打三王 (回村開門)</label>' +
+      '<label class="ac-chk" style="margin-bottom:4px;color:#ffb86c;"><input type="checkbox" id="ac-auto-torch" ' + (cfg.autoTorch ? 'checked' : '') + '> 鑰匙/器官齊全自動打火炬任務 (回村開門)</label>' +
       '<label class="ac-chk" style="margin-bottom:4px;color:#ffb48a;"><input type="checkbox" id="ac-stop-full" ' + (cfg.stopOnFullInv ? 'checked' : '') + '> 偵測到物品欄已滿時停止掛機</label>' +
-      '<div id="ac-key-info" style="font-size:12px;color:#ccc;margin-bottom:7px;padding-left:23px;font-family:monospace;">鑰匙：讀取中...</div>' +
+      '<div id="ac-key-info" style="font-size:11.5px;color:#ccc;margin-bottom:6px;padding-left:21px;font-family:monospace;">鑰匙：讀取中...</div>' +
 
       '<div class="ac-box">' +
       '<label class="ac-chk" style="color:#ffd700;font-weight:bold;margin-bottom:2px;"><input type="checkbox" id="ac-loot-on" ' + (cfg.lootOn ? 'checked' : '') + '> 啟用自動吸取與過濾</label>' +
-      '<div style="font-size:12px;color:#bbb;margin-bottom:6px;padding-left:23px;">兩種方式不開掛機都能生效</div>' +
-      '<div style="display:flex;flex-direction:column;gap:6px;">' +
+      '<div style="font-size:11.5px;color:#bbb;margin-bottom:5px;padding-left:21px;">不開掛機也能生效</div>' +
+      '<div style="display:flex;flex-direction:column;gap:5px;">' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="radio" name="ac-gmode" value="all" ' + (cfg.gearMode === 'all' ? 'checked' : '') + '> 裝備全吸 (依玩家遊戲設定)</label>' +
-      '<label class="ac-chk" style="color:#a8f0cf;"><input type="radio" name="ac-gmode" value="usr" ' + (cfg.gearMode === 'usr' ? 'checked' : '') + '> 只撿暗金 / 套裝 / 符文</label>' +
       '<label class="ac-chk" style="color:#ffd700;"><input type="radio" name="ac-gmode" value="filter" ' + (cfg.gearMode === 'filter' ? 'checked' : '') + '> 詞綴 / 特定裝過濾 (達標進包，未達標全賣)</label>' +
-      '</div><div id="ac-filter-tip" style="color:#9f9;font-size:12px;margin-top:6px;word-break:break-all;"></div></div>' +
+      '</div><div id="ac-filter-tip" style="color:#9f9;font-size:11.5px;margin-top:5px;word-break:break-all;"></div></div>' +
 
-      '<div style="display:flex;flex-direction:column;gap:5px;margin-bottom:8px;">' +
+      '<div style="display:flex;flex-direction:column;gap:4px;margin-bottom:7px;">' +
       '<label class="ac-chk" style="color:#ffb86c;"><input type="checkbox" id="ac-pick-ko" ' + (cfg.pickKeysOrgans ? 'checked' : '') + '> 自動撿取鑰匙與器官</label>' +
       '<label class="ac-chk" style="color:#f472b6;"><input type="checkbox" id="ac-pick-codex" ' + (cfg.pickCodex ? 'checked' : '') + '> 自動撿取赫拉迪姆法典 (技能變體)</label>' +
       '<label class="ac-chk" style="color:#c084fc;"><input type="checkbox" id="ac-keep-eth" ' + (cfg.keepEthereal ? 'checked' : '') + '> 詞綴過濾時保留無形 (暗金/套裝/符文之語)</label>' +
       '<label class="ac-chk" style="color:#fde68a;"><input type="checkbox" id="ac-bo-swap" ' + (cfg.autoBoSwap ? 'checked' : '') + '> 自動切換戰爭召喚</label>' +
       '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="ac-low" ' + (cfg.lowPower ? 'checked' : '') + '> 戰鬥省電模式</label>' +
       '</div>' +
-      '<button id="ac-btn" class="ac-w" style="padding:9px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:14.5px;">啟動自動掛機</button></div>' +
+      '<button id="ac-btn" class="ac-w" style="padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:14px;">啟動自動掛機</button></div>' +
 
       // === 分頁 2：詞綴過濾 ===
       '<div id="ac-mpane-loot" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="color:#ffd700;font-weight:bold;margin-bottom:5px;">特定裝關鍵字 (最多 20 個，不比對底材)</div>' +
-      '<div style="display:flex;gap:6px;align-items:center;">' +
+      '<div style="color:#ffd700;font-weight:bold;margin-bottom:4px;">特定裝關鍵字 (最多 20 個，不比對底材)</div>' +
+      '<div style="display:flex;gap:5px;align-items:center;">' +
       '<input id="ac-kw-inp" type="text" placeholder="輸入中/英文名聯想候補..." style="flex:1;min-width:0;">' +
-      '<button id="ac-kw-add" style="padding:4px 11px;min-height:30px;background:#2d2518;color:#ffd700;border:1px solid #755b32;">加入</button></div>' +
+      '<button id="ac-kw-add" style="padding:3px 9px;min-height:28px;background:#2d2518;color:#ffd700;border:1px solid #755b32;">加入</button></div>' +
       '<div id="ac-kw-drop"></div>' +
-      '<div id="ac-kw-tags" style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;"></div></div>' +
+      '<div id="ac-kw-tags" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;"></div></div>' +
       '<div class="ac-box">' +
-      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:5px;">詞綴條件組 (最多 20 組，任一組命中即撿)</div>' +
-      '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
+      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:4px;">詞綴條件組 (最多 20 組，任一組命中即撿)</div>' +
+      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
       '<select id="d2-slot" style="flex:1;min-width:0;color:#ffd700;border-color:#6e5a35;">' +
       Object.entries(slotMeta).map(([k, v]) => '<option value="' + k + '" ' + (B.slot === k ? 'selected' : '') + '>' + v.label + '</option>').join('') +
-      '</select><select id="d2-cls" style="width:92px;flex-shrink:0;color:#9fd3ff;">' +
+      '</select><select id="d2-cls" style="width:76px;flex-shrink:0;color:#9fd3ff;">' +
       clsKeys.map((k, i) => '<option value="' + k + '" ' + (B.cls === k ? 'selected' : '') + '>' + clsNames[i] + '</option>').join('') +
       '</select></div>' +
-      '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
+      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
       '<input id="d2-search" type="text" placeholder="搜尋詞綴 (例: 全抗, 生命)..." style="flex:1;min-width:0;">' +
-      '<select id="d2-match" style="width:112px;flex-shrink:0;color:#ffd700;">' +
+      '<select id="d2-match" style="width:96px;flex-shrink:0;color:#ffd700;">' +
       [['all', '全部符合'], ['any', '任一(複選)'], ['2', '中2條(複選)'], ['3', '中3條(複選)']].map(([k, n]) => '<option value="' + k + '" ' + (B.match === k ? 'selected' : '') + '>' + n + '</option>').join('') +
       '</select></div><div id="d2-affix-box"></div>' +
-      '<div style="display:flex;gap:6px;margin-bottom:6px;">' +
-      '<button id="d2-add-grp" style="flex:1.4;min-width:0;padding:7px 8px;background:#243b30;color:#9ff0c8;border:1px solid #418566;font-weight:bold;font-size:12.5px;">+ 新增篩選組 (0/20)</button>' +
-      '<button id="d2-clear-b" style="padding:7px 10px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12.5px;">清空勾選</button></div>' +
-      '<div id="d2-grp-tags" style="display:flex;flex-direction:column;gap:5px;"></div></div>' +
-      '<button id="d2-apply-b" class="ac-w" style="padding:9px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14.5px;">套用查詢過濾</button>' +
-      '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
+      '<div style="display:flex;gap:5px;margin-bottom:5px;">' +
+      '<button id="d2-add-grp" style="flex:1.3;min-width:0;padding:6px 6px;background:#243b30;color:#9ff0c8;border:1px solid #418566;font-weight:bold;font-size:12px;">+ 新增篩選組 (0/20)</button>' +
+      '<button id="d2-clear-b" style="padding:6px 8px;background:#2b1a1a;color:#f99;border:1px solid #6e3535;font-size:12px;">清空勾選</button></div>' +
+      '<div id="d2-grp-tags" style="display:flex;flex-direction:column;gap:4px;"></div></div>' +
+      '<button id="d2-apply-b" class="ac-w" style="padding:8px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14px;">套用查詢過濾</button>' +
+      '<div id="d2-st" style="font-size:11.5px;color:#8f8;margin-top:5px;padding-top:4px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
 
       // === 分頁 3：神羅天征 ===
       '<div id="ac-mpane-shinra" style="display:none;">' +
       '<div class="ac-box">' +
-      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;gap:5px;margin-bottom:5px;flex-wrap:wrap;">' +
       '<span style="color:#ffd700;font-weight:bold;">神羅天征（V6-WIN 配額移植）</span>' +
-      '<span id="sr-link-badge" style="font-size:12px;color:#9fd3ff;font-family:monospace;">1.00x · 500ms</span></div>' +
-      '<div id="sr-status-desc" style="font-size:12px;color:#bbb;margin-bottom:8px;line-height:1.45;word-break:break-all;">狀態讀取中...</div>' +
-      '<div style="display:flex;gap:6px;margin-bottom:8px;">' +
-      '<button id="sr-toggle-btn" style="flex:1.2;min-width:0;padding:8px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:12.5px;">開啟神羅天征</button>' +
-      '<button id="sr-anchor-btn" style="padding:8px 10px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12.5px;">立即執行</button></div>' +
-      '<div style="display:flex;gap:5px;">' +
+      '<span id="sr-link-badge" style="font-size:11.5px;color:#9fd3ff;font-family:monospace;">1.00x · 500ms</span></div>' +
+      '<div id="sr-status-desc" style="font-size:11.5px;color:#bbb;margin-bottom:7px;line-height:1.4;word-break:break-all;">狀態讀取中...</div>' +
+      '<div style="display:flex;gap:5px;margin-bottom:7px;">' +
+      '<button id="sr-toggle-btn" style="flex:1.2;min-width:0;padding:7px 6px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:12px;">開啟神羅天征</button>' +
+      '<button id="sr-anchor-btn" style="padding:7px 9px;background:#2d2518;color:#ffd700;border:1px solid #8c6d3f;font-weight:bold;font-size:12px;">立即執行</button></div>' +
+      '<div style="display:flex;gap:4px;">' +
       '<button class="ac-sr-mode" data-m="anchor">三點定點</button>' +
       '<button class="ac-sr-mode" data-m="wave">層波模式</button>' +
       '<button class="ac-sr-mode" data-m="quota">配額模式</button></div>' +
       '</div>' +
 
       '<div class="ac-box">' +
-      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:4px;">模式參數自訂</div>' +
+      '<div style="color:#7fd8be;font-weight:bold;margin-bottom:3px;">模式參數自訂</div>' +
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">定點 / 右側距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
       '<button id="sr-dist-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-dist-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">350</span>' +
+      '<span id="sr-dist-val" style="min-width:44px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">350</span>' +
       '<button id="sr-dist-inc" class="ac-step-btn">+50</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">三點角度 ±° (步進 5)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
       '<button id="sr-ang-dec" class="ac-step-btn">-5°</button>' +
-      '<span id="sr-ang-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">45°</span>' +
+      '<span id="sr-ang-val" style="min-width:44px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">45°</span>' +
       '<button id="sr-ang-inc" class="ac-step-btn">+5°</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">層波每次抓怪數 (步進 5)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
       '<button id="sr-wave-dec" class="ac-step-btn">-5</button>' +
-      '<span id="sr-wave-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">25</span>' +
+      '<span id="sr-wave-val" style="min-width:44px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">25</span>' +
       '<button id="sr-wave-inc" class="ac-step-btn">+5</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">配額數量 (步進 5)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
       '<button id="sr-quota-dec" class="ac-step-btn">-5</button>' +
-      '<span id="sr-quota-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">20</span>' +
+      '<span id="sr-quota-val" style="min-width:44px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">20</span>' +
       '<button id="sr-quota-inc" class="ac-step-btn">+5</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">外推距離 (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
       '<button id="sr-push-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-push-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">600</span>' +
+      '<span id="sr-push-val" style="min-width:44px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">600</span>' +
       '<button id="sr-push-inc" class="ac-step-btn">+50</button></span></div>' +
 
       '<div class="ac-sr-ctrl">' +
       '<span style="color:#f2e9d8;">基準延遲 ms (步進 50)</span>' +
-      '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+      '<span style="display:inline-flex;align-items:center;gap:4px;">' +
       '<button id="sr-delay-dec" class="ac-step-btn">-50</button>' +
-      '<span id="sr-delay-val" style="min-width:48px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">500</span>' +
+      '<span id="sr-delay-val" style="min-width:44px;text-align:center;color:#ffd700;font-weight:bold;font-family:monospace;">500</span>' +
       '<button id="sr-delay-inc" class="ac-step-btn">+50</button></span></div>' +
 
-      '<div class="ac-sr-ctrl" style="gap:10px;justify-content:flex-start;">' +
+      '<div class="ac-sr-ctrl" style="gap:8px;justify-content:flex-start;">' +
       '<label class="ac-chk" style="color:#9fd3ff;"><input type="checkbox" id="sr-follow-chk" ' + (cfg.shinraFollow ? 'checked' : '') + '> 跟隨人物</label>' +
       '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="sr-topup-chk" ' + (cfg.shinraRefillMode === 'topup' ? 'checked' : '') + '> 死一補一</label>' +
       '<label class="ac-chk" style="color:#ffd700;"><input type="checkbox" id="sr-batch-chk" ' + (cfg.shinraRefillMode === 'batch' ? 'checked' : '') + '> 全滅再抓</label>' +
       '</div>' +
       '</div>' +
-      '<div id="sr-feedback" style="font-size:12px;color:#9f9;min-height:18px;"></div>' +
+      '<div id="sr-feedback" style="font-size:11.5px;color:#9f9;min-height:16px;"></div>' +
       '</div>';
 
     wrap.appendChild(fab);
@@ -1472,8 +1472,7 @@
     const keyInfoEl = D.getElementById('ac-key-info');
     const btnEl = D.getElementById('ac-btn');
     const bkeyEl = D.getElementById('ac-bkey');
-    const autoOrganEl = D.getElementById('ac-auto-organ');
-    const autoTristramEl = D.getElementById('ac-auto-tristram');
+    const autoTorchEl = D.getElementById('ac-auto-torch');
     const stopFullEl = D.getElementById('ac-stop-full');
     const pickKoEl = D.getElementById('ac-pick-ko');
     const pickCodexEl = D.getElementById('ac-pick-codex');
@@ -1546,7 +1545,7 @@
     const applyUiStyle = () => {
       const { vw, vh } = getVp();
       wrap.style.transform = 'scale(' + cfg.scale + ')';
-      box.style.maxWidth = Math.max(240, Math.floor((vw - 12) / cfg.scale)) + 'px';
+      box.style.maxWidth = Math.max(240, Math.floor((vw - 10) / cfg.scale)) + 'px';
       box.style.maxHeight = Math.max(260, Math.floor((vh - 16) / cfg.scale)) + 'px';
       box.style.opacity = cfg.dim ? '0.55' : '1';
       clampOrCenter();
@@ -1865,7 +1864,7 @@
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V12-AC',
+      version: 'V12.2-AC',
       defaultDist: 350,
       defaultAngleDeg: 45,
       waveTiers: WAVE_TIERS,
@@ -1912,14 +1911,12 @@
       if (fTip) {
         if (!cfg.lootOn) { fTip.style.color = '#aaa'; fTip.textContent = '拾取過濾：已暫停'; }
         else if (cfg.gearMode === 'all') { fTip.style.color = '#9fd3ff'; fTip.textContent = '目前：裝備全吸（依玩家遊戲設定）'; }
-        else if (cfg.gearMode === 'usr') { fTip.style.color = '#a8f0cf'; fTip.textContent = '目前：只撿暗金 / 套裝 / 符文'; }
         else if (condTxt) { fTip.style.color = '#9f9'; fTip.textContent = '達標進包：' + condTxt + '（未達標全賣，火炬保留）'; }
         else { fTip.style.color = '#f88'; fTip.textContent = '尚未設定條件，裝備將全部賣出（火炬保留）'; }
       }
       if (!st) return;
       if (!cfg.lootOn) { st.textContent = '拾取過濾：已暫停'; return; }
       if (cfg.gearMode === 'all') st.textContent = '裝備模式：裝備全吸 (依玩家遊戲設定)';
-      else if (cfg.gearMode === 'usr') st.textContent = '裝備模式：只撿暗金 / 套裝 / 符文';
       else st.textContent = '裝備過濾：' + (condTxt || '無條件 (未達標全賣)');
     };
 
@@ -1930,7 +1927,7 @@
     const renderKwTags = () => {
       kwTags.innerHTML = cfg.nameKws.length
         ? cfg.nameKws.map((k, i) => '<span class="ac-kw-tag"><span>' + esc(k) + '</span><span class="ac-kw-del" data-i="' + i + '">×</span></span>').join('')
-        : '<span style="color:#999;font-size:12px;">尚未新增特定裝關鍵字</span>';
+        : '<span style="color:#999;font-size:11.5px;">尚未新增特定裝關鍵字</span>';
       kwTags.querySelectorAll('.ac-kw-del').forEach(el => {
         el.onclick = () => { cfg.nameKws.splice(Number(el.dataset.i), 1); renderKwTags(); updSt(); saveCfg(); };
       });
@@ -1977,7 +1974,7 @@
             '<div class="ac-grp-tag"><span style="word-break:break-all;">' + esc(formatGroupText(grp)) + '</span>' +
             '<span class="ac-kw-del ac-grp-del" data-i="' + i + '">×</span></div>'
           ).join('')
-        : '<span style="color:#999;font-size:12px;">尚未新增詞綴篩選組（勾選詞綴後按「新增篩選組」）</span>';
+        : '<span style="color:#999;font-size:11.5px;">尚未新增詞綴篩選組（勾選詞綴後按「新增篩選組」）</span>';
       grpTagsEl.querySelectorAll('.ac-grp-del').forEach(el => {
         el.onclick = () => { cfg.filterGroups.splice(Number(el.dataset.i), 1); renderFilterGroups(); updSt(); saveCfg(); };
       });
@@ -2057,9 +2054,9 @@
         const val = chk ? store[item.stat] : defV;
         return '<div class="ac-row">' +
           '<label><input type="checkbox" class="d2-afx-chk" data-g="' + grp + '" data-s="' + item.stat + '" ' + (chk ? 'checked' : '') + '> ' +
-          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + label + ' <span style="color:#ffd700;font-size:12px;">(頂:' + item.max + ')</span></span></label>' +
-          '<span style="color:#aaa;font-size:12px;margin:0 2px;flex-shrink:0;">>=</span>' +
-          '<input type="number" inputmode="numeric" class="d2-afx-val" data-g="' + grp + '" data-s="' + item.stat + '" value="' + val + '" style="width:54px;flex-shrink:0;color:#7fd;border-color:#555;"></div>';
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + label + ' <span style="color:#ffd700;font-size:11.5px;">(頂:' + item.max + ')</span></span></label>' +
+          '<span style="color:#aaa;font-size:11.5px;margin:0 2px;flex-shrink:0;">>=</span>' +
+          '<input type="number" inputmode="numeric" class="d2-afx-val" data-g="' + grp + '" data-s="' + item.stat + '" value="' + val + '" style="width:50px;flex-shrink:0;color:#7fd;border-color:#555;"></div>';
       };
 
       const preHtml = data.prefix.map(x => mkRow(x, 'pre')).join('');
@@ -2069,10 +2066,10 @@
         : '勾選條件須全部達標';
 
       boxA.innerHTML =
-        '<div style="color:#bbb;font-size:12px;margin-bottom:5px;">' + hint + '</div>' +
-        '<div style="color:#ffd700;font-weight:bold;margin-bottom:3px;">[前綴] (' + data.prefix.length + '種)</div>' +
+        '<div style="color:#bbb;font-size:11.5px;margin-bottom:4px;">' + hint + '</div>' +
+        '<div style="color:#ffd700;font-weight:bold;margin-bottom:2px;">[前綴] (' + data.prefix.length + '種)</div>' +
         (preHtml || '<div style="color:#888;">無符合詞綴</div>') +
-        '<div style="color:#7fd;font-weight:bold;margin:8px 0 3px;border-top:1px dashed #3a3a3a;padding-top:5px;">[後綴] (' + data.suffix.length + '種)</div>' +
+        '<div style="color:#7fd;font-weight:bold;margin:7px 0 2px;border-top:1px dashed #3a3a3a;padding-top:4px;">[後綴] (' + data.suffix.length + '種)</div>' +
         (sufHtml || '<div style="color:#888;">無符合詞綴</div>');
 
       boxA.querySelectorAll('.d2-afx-chk').forEach(el => {
@@ -2133,8 +2130,7 @@
     box.querySelectorAll('input[name="ac-mode"]').forEach(el => { el.onchange = () => { if (el.checked) { cfg.mode = el.value; saveCfg(); } }; });
     D.getElementById('ac-floor').onchange = e => { cfg.replayFloor = Math.max(1, parseInt(e.target.value, 10) || 1); saveCfg(); };
     bkeyEl.onchange = () => { cfg.balanceKeys = bkeyEl.checked; saveCfg(); };
-    autoOrganEl.onchange = () => { cfg.autoOrgan = autoOrganEl.checked; saveCfg(); };
-    autoTristramEl.onchange = () => { cfg.autoTristram = autoTristramEl.checked; saveCfg(); };
+    autoTorchEl.onchange = () => { cfg.autoTorch = autoTorchEl.checked; saveCfg(); };
     stopFullEl.onchange = () => { cfg.stopOnFullInv = stopFullEl.checked; saveCfg(); };
     pickKoEl.onchange = () => { cfg.pickKeysOrgans = pickKoEl.checked; saveCfg(); };
     pickCodexEl.onchange = () => { cfg.pickCodex = pickCodexEl.checked; saveCfg(); };
@@ -2178,7 +2174,7 @@
 
     // ==================== 自動切換戰爭召喚 (W 切武續掛狀態機) ====================
     const boState = {
-      phase: 'idle', // idle | wait_buff | hold_main
+      phase: 'idle',
       baselineMaxHp: 0,
       castBuffSecAtStart: 0,
       waitStartedAt: 0,
@@ -2344,8 +2340,7 @@
       const blockedMsg = getBlockedMode(G());
       if (blockedMsg) { setStatus(blockedMsg); return; }
       cfg.balanceKeys = bkeyEl.checked;
-      cfg.autoOrgan = autoOrganEl.checked;
-      cfg.autoTristram = autoTristramEl.checked;
+      cfg.autoTorch = autoTorchEl.checked;
       cfg.stopOnFullInv = stopFullEl.checked;
       cfg.pickKeysOrgans = pickKoEl.checked;
       cfg.pickCodex = pickCodexEl.checked;
@@ -2370,7 +2365,7 @@
     };
     btnEl.onclick = () => toggleAutoBot();
 
-    // ==================== 爬塔 / 鑰匙 / 特殊關卡邏輯 ====================
+    // ==================== 爬塔 / 鑰匙 / 火炬任務邏輯 ====================
     const getKeyCounts = (cur, rows) => {
       const res = { pk1: 0, pk2: 0, pk3: 0, mbr: 0, dhn: 0, bey: 0 };
       const sv = cur?.save;
@@ -2539,17 +2534,17 @@
           return { row: r, label: info.lbl };
         }).filter(Boolean);
 
-      if (cfg.autoTristram && tristramCands.length > 0) {
+      if (cfg.autoTorch && tristramCands.length > 0) {
         currentRunKind = 'tristram';
-        setStatus('自動打三王：進 Uber Tristram...');
+        setStatus('火炬任務：進 Uber Tristram...');
         cur.startAt(cur.kit, tristramCands[0].row.start);
         return;
       }
 
-      if (cfg.autoOrgan && organCands.length > 0) {
+      if (cfg.autoTorch && organCands.length > 0) {
         const shortName = organCands[0].label.split('·')[0].trim() || '器官紅門';
         currentRunKind = 'organ';
-        setStatus('自動打器官：進 ' + shortName + '...');
+        setStatus('火炬任務：進 ' + shortName + '...');
         cur.startAt(cur.kit, organCands[0].row.start);
         return;
       }
@@ -2649,7 +2644,7 @@
             if (!cCfg.lootOn) return nat;
             if (c.misc === 'essence') return 'pick';
             if (!c.isGear) return nat;
-            if (cCfg.gearMode === 'all' || cCfg.gearMode === 'usr') return nat;
+            if (cCfg.gearMode === 'all') return nat;
             if (c.d && /Hellfire Torch|地獄火炬/i.test(String(c.d.name || c.d.n || '') + ' ' + (W.__acGetItemZh ? W.__acGetItemZh(c.d) : ''))) return 'pick';
             if (W.__acMatchesFilter && W.__acMatchesFilter(it)) return 'pick';
             return 'sell';
@@ -2690,13 +2685,6 @@
             }
             continue;
           }
-          if (cfg.gearMode === 'usr') {
-            const isTarget = (c.misc === 'rune') || (c.isGear && (c.rr === 'unique' || c.rr === 'set'));
-            if (!isTarget) continue;
-            const nat = (o.item || o.gear) ? safeNat(w.__acOL, c.d) : 'pick';
-            if (!isHiddenNat(nat)) { o.x = me.x; o.y = me.y; o.magnet = true; }
-            continue;
-          }
           if (c.misc === 'essence') { o.x = me.x; o.y = me.y; o.magnet = true; continue; }
           if (c.misc === 'rune') {
             const nat = (o.item || o.gear) ? safeNat(w.__acOL, c.d) : 'pick';
@@ -2718,7 +2706,6 @@
         const c = classifyPickup(o);
         if (c.misc === 'essence') { if (cfg.lootOn) return true; continue; }
         if (c.misc === 'rune') {
-          // 過濾關閉、或被遊戲過濾器隱藏的符文不會被吸取，不需等待
           const nat = (o.item || o.gear) ? safeNat(getLootWorld(cur)?.__acOL, c.d) : 'pick';
           if (cfg.lootOn && (cfg.gearMode === 'all' || (nat !== 'hide' && nat !== 'hidesell'))) return true;
           continue;
@@ -2753,7 +2740,6 @@
         dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 結束:' + (cur && cur.runOver ? '是' : '否');
         if (cur && keyInfoEl) renderKeyInfoText(getKeyCounts(cur));
 
-        // 即使未開自動爬層，只要勾選「自動切換戰爭召喚」且在 playing 也會運作
         tickAutoBoSwap(cur);
 
         if (!cfg.running) return;
@@ -2803,7 +2789,6 @@
               if (hasPendingImportantDrop(cur)) {
                 if (dropWaitFor !== cur.clearing) { dropWaitFor = cur.clearing; dropWaitAt = now; }
                 if (now - dropWaitAt < DROP_WAIT_MAX_MS) { setStatus('等待吸取地上重要掉落...'); return; }
-                // 超時（多半是背包已滿撿不起來）：放棄並離場
               }
               lastPortalAt = now;
               const doorIdx = getHomePortalIndex(cur);
@@ -2832,7 +2817,7 @@
         }
       } catch (e) {
         busy = false;
-        console.error('[V12助手]', e);
+        console.error('[V12.2助手]', e);
         setStatus('錯誤: ' + (e && e.message ? e.message : e));
       }
     }, 650);
