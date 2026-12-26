@@ -2611,6 +2611,9 @@
 
     let busy = false;
     let lastPortalAt = 0;
+    let dropWaitFor = null;
+    let dropWaitAt = 0;
+    const DROP_WAIT_MAX_MS = 6000;
 
     const safeNat = (ol, it) => {
       if (typeof ol !== 'function' || !it) return 'pick';
@@ -2713,12 +2716,18 @@
         const o = ps[i];
         if (!o || o.dead) continue;
         const c = classifyPickup(o);
-        if (c.misc === 'essence' || c.misc === 'rune') return true;
+        if (c.misc === 'essence') { if (cfg.lootOn) return true; continue; }
+        if (c.misc === 'rune') {
+          // 過濾關閉、或被遊戲過濾器隱藏的符文不會被吸取，不需等待
+          const nat = (o.item || o.gear) ? safeNat(getLootWorld(cur)?.__acOL, c.d) : 'pick';
+          if (cfg.lootOn && (cfg.gearMode === 'all' || (nat !== 'hide' && nat !== 'hidesell'))) return true;
+          continue;
+        }
         if (cfg.pickKeysOrgans && (c.misc === 'key' || c.misc === 'organ')) return true;
         if (cfg.pickCodex && c.misc === 'codex') return true;
         if (c.isGear && c.d) {
           if (/Hellfire Torch|地獄火炬/i.test(String(c.d.name || c.d.n || '') + ' ' + getItemZhName(c.d))) return true;
-          if (cfg.gearMode === 'filter' && matchesGearFilter(o)) return true;
+          if (cfg.lootOn && cfg.gearMode === 'filter' && matchesGearFilter(o)) return true;
         }
       }
       return false;
@@ -2791,7 +2800,11 @@
           if (cur.clearing?.exits && Array.isArray(cur.clearing?.ways) && cur.clearing.ways.length > 0) {
             const now = Date.now();
             if (now - lastPortalAt >= 1800) {
-              if (hasPendingImportantDrop(cur)) { setStatus('等待吸取地上重要掉落...'); return; }
+              if (hasPendingImportantDrop(cur)) {
+                if (dropWaitFor !== cur.clearing) { dropWaitFor = cur.clearing; dropWaitAt = now; }
+                if (now - dropWaitAt < DROP_WAIT_MAX_MS) { setStatus('等待吸取地上重要掉落...'); return; }
+                // 超時（多半是背包已滿撿不起來）：放棄並離場
+              }
               lastPortalAt = now;
               const doorIdx = getHomePortalIndex(cur);
               currentRunKind = 'normal';
@@ -2817,7 +2830,11 @@
             setStatus('原地站樁輸出中...');
           }
         }
-      } catch (e) { busy = false; }
+      } catch (e) {
+        busy = false;
+        console.error('[V12助手]', e);
+        setStatus('錯誤: ' + (e && e.message ? e.message : e));
+      }
     }, 650);
 
     applyUiStyle();
