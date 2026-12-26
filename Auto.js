@@ -103,11 +103,12 @@
       quiver: { label: '箭袋 / 弩箭 (黃)', t: 'quiver', r: 'rare' }
     };
 
-    const CFG_KEY = 'ac_cfg_v11';
+    const CFG_KEY = 'ac_cfg_v12';
     let saved = null;
     try {
       saved = JSON.parse(
         localStorage.getItem(CFG_KEY) ||
+        localStorage.getItem('ac_cfg_v11') ||
         localStorage.getItem('ac_cfg_v10') ||
         localStorage.getItem('ac_cfg_v9') ||
         localStorage.getItem('ac_cfg_v8') ||
@@ -207,6 +208,7 @@
       lowPower: true,
       antiPause: true,
       autoChest: true,
+      autoBoSwap: false,
       pickKeysOrgans: true,
       pickCodex: true,
       keepEthereal: false,
@@ -245,8 +247,9 @@
       ...(saved && typeof saved === 'object' ? saved : {}),
       running: false,
       lowPower: saved?.lowPower !== undefined ? Boolean(saved.lowPower) : true,
-      antiPause: saved?.antiPause !== undefined ? Boolean(saved.antiPause) : true,
-      autoChest: saved?.autoChest !== undefined ? Boolean(saved.autoChest) : true,
+      antiPause: true,
+      autoChest: true,
+      autoBoSwap: Boolean(saved?.autoBoSwap),
       pickKeysOrgans: saved?.pickKeysOrgans !== undefined ? Boolean(saved.pickKeysOrgans) : true,
       pickCodex: saved?.pickCodex !== undefined ? Boolean(saved.pickCodex) : true,
       keepEthereal: Boolean(saved?.keepEthereal),
@@ -297,8 +300,9 @@
       try {
         localStorage.setItem(CFG_KEY, JSON.stringify({
           lowPower: cfg.lowPower,
-          antiPause: cfg.antiPause,
-          autoChest: cfg.autoChest,
+          antiPause: true,
+          autoChest: true,
+          autoBoSwap: cfg.autoBoSwap,
           pickKeysOrgans: cfg.pickKeysOrgans,
           pickCodex: cfg.pickCodex,
           keepEthereal: cfg.keepEthereal,
@@ -1042,7 +1046,7 @@
       return '';
     };
 
-    // ==================== 神羅天征 V11 核心引擎 (移植自 V6 配額版) ====================
+    // ==================== 神羅天征 V12 核心引擎 ====================
     const SHINRA_BASE_ANGLE = 0;
     const WAVE_TIERS = [500, 300, 100];
     const SHINRA_MIN_INTERVAL_MS = 50;
@@ -1311,12 +1315,12 @@
 
     const fab = D.createElement('div');
     fab.id = 'ac-fab';
-    fab.textContent = 'V11助手';
+    fab.textContent = 'V12助手';
 
     const box = D.createElement('div');
     box.id = 'ac-panel';
     box.innerHTML =
-      '<div id="ac-drag"><span>:: V11爬塔助手</span>' +
+      '<div id="ac-drag"><span>:: V12爬塔助手</span>' +
       '<span style="display:flex;gap:4px;flex-shrink:0;">' +
       '<span id="ac-zm-out" class="ac-tb" data-nodrag="1">A-</span>' +
       '<span id="ac-zm-in" class="ac-tb" data-nodrag="1">A+</span>' +
@@ -1354,9 +1358,8 @@
       '<label class="ac-chk" style="color:#ffb86c;"><input type="checkbox" id="ac-pick-ko" ' + (cfg.pickKeysOrgans ? 'checked' : '') + '> 自動撿取鑰匙與器官</label>' +
       '<label class="ac-chk" style="color:#f472b6;"><input type="checkbox" id="ac-pick-codex" ' + (cfg.pickCodex ? 'checked' : '') + '> 自動撿取赫拉迪姆法典 (技能變體)</label>' +
       '<label class="ac-chk" style="color:#c084fc;"><input type="checkbox" id="ac-keep-eth" ' + (cfg.keepEthereal ? 'checked' : '') + '> 詞綴過濾時保留無形 (暗金/套裝/符文之語)</label>' +
-      '<label class="ac-chk" style="color:#e5b869;"><input type="checkbox" id="ac-chest" ' + (cfg.autoChest ? 'checked' : '') + '> 自動開寶箱</label>' +
+      '<label class="ac-chk" style="color:#fde68a;"><input type="checkbox" id="ac-bo-swap" ' + (cfg.autoBoSwap ? 'checked' : '') + '> 自動切換戰爭召喚</label>' +
       '<label class="ac-chk" style="color:#7fd8be;"><input type="checkbox" id="ac-low" ' + (cfg.lowPower ? 'checked' : '') + '> 戰鬥省電模式</label>' +
-      '<label class="ac-chk" style="color:#9fd3ff;"><input type="checkbox" id="ac-ap" ' + (cfg.antiPause ? 'checked' : '') + '> 防切窗暫停與自動繼續</label>' +
       '</div>' +
       '<button id="ac-btn" class="ac-w" style="padding:9px 8px;background:#8c2d19;color:#fff;border:1px solid #c94a30;font-weight:bold;font-size:14.5px;">啟動自動掛機</button></div>' +
 
@@ -1389,7 +1392,7 @@
       '<button id="d2-apply-b" class="ac-w" style="padding:9px 8px;background:#163322;color:#7f9;border:1px solid #3d8c5a;font-weight:bold;font-size:14.5px;">套用查詢過濾</button>' +
       '<div id="d2-st" style="font-size:12px;color:#8f8;margin-top:6px;padding-top:5px;border-top:1px solid #2e2618;word-break:break-all;"></div></div>' +
 
-      // === 分頁 3：神羅天征 (V11 移植 V6 配額版) ===
+      // === 分頁 3：神羅天征 ===
       '<div id="ac-mpane-shinra" style="display:none;">' +
       '<div class="ac-box">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">' +
@@ -1475,9 +1478,8 @@
     const pickKoEl = D.getElementById('ac-pick-ko');
     const pickCodexEl = D.getElementById('ac-pick-codex');
     const keepEthEl = D.getElementById('ac-keep-eth');
-    const chestEl = D.getElementById('ac-chest');
+    const boSwapEl = D.getElementById('ac-bo-swap');
     const lowEl = D.getElementById('ac-low');
-    const apEl = D.getElementById('ac-ap');
     const setStatus = t => { stEl.textContent = t; stEl.title = t; };
 
     const getVp = () => ({
@@ -1664,7 +1666,7 @@
     );
     D.getElementById('ac-min').onclick = () => { box.style.display = 'none'; fab.style.display = 'flex'; applyFabPos(); };
 
-    // ==================== 神羅天征分頁 UI 與控制 (V11 / V6-WIN) ====================
+    // ==================== 神羅天征分頁 UI 與控制 ====================
     const srToggleBtn = D.getElementById('sr-toggle-btn');
     const srAnchorBtn = D.getElementById('sr-anchor-btn');
     const srStatusDesc = D.getElementById('sr-status-desc');
@@ -1863,7 +1865,7 @@
 
     W.__D2MOD_SHINRA_LOADED = true;
     W.__D2MOD_SHINRA = {
-      version: 'V11-AC',
+      version: 'V12-AC',
       defaultDist: 350,
       defaultAngleDeg: 45,
       waveTiers: WAVE_TIERS,
@@ -2137,9 +2139,8 @@
     pickKoEl.onchange = () => { cfg.pickKeysOrgans = pickKoEl.checked; saveCfg(); };
     pickCodexEl.onchange = () => { cfg.pickCodex = pickCodexEl.checked; saveCfg(); };
     keepEthEl.onchange = () => { cfg.keepEthereal = keepEthEl.checked; updSt(); saveCfg(); };
-    chestEl.onchange = () => { cfg.autoChest = chestEl.checked; saveCfg(); };
+    boSwapEl.onchange = () => { cfg.autoBoSwap = boSwapEl.checked; saveCfg(); };
     lowEl.onchange = () => { cfg.lowPower = lowEl.checked; applyLowPower(); saveCfg(); };
-    apEl.onchange = () => { cfg.antiPause = apEl.checked; saveCfg(); };
 
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const isVis = el => Boolean(el && el.offsetParent !== null && !el.closest('#ac-wrap'));
@@ -2175,8 +2176,160 @@
 
     W.__acTryResume = () => { try { const cur = G(); if (cur) autoResume(cur); } catch (e) {} };
 
+    // ==================== 自動切換戰爭召喚 (W 切武續掛狀態機) ====================
+    const boState = {
+      phase: 'idle', // idle | wait_buff | hold_main
+      baselineMaxHp: 0,
+      castBuffSecAtStart: 0,
+      waitStartedAt: 0,
+      nextCheckAt: 0,
+      retries: 0
+    };
+
+    const readPlayerHp = cur => {
+      const p = cur?.world?.player || W.__acLiveWorld?.player || null;
+      const hpCur = Number(p?.hp ?? p?.life ?? p?.curHp ?? 0) || 0;
+      const hpMax = Number(p?.maxHp ?? p?.maxLife ?? p?.lifeMax ?? 0) || 0;
+      return { hpCur, hpMax };
+    };
+
+    const scanBoBuffSec = cur => {
+      let domSec = 0;
+      try {
+        const els = D.querySelectorAll('div,span,p,li');
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i];
+          if (el.closest('#ac-wrap') || el.closest('#d2-w-test-wrap')) continue;
+          const txt = (el.textContent || '').trim();
+          if (!txt || txt.length > 60) continue;
+          if (/戰鬥命令|battle\s*orders|bo\b/i.test(txt)) {
+            const m = txt.match(/(\d+)\s*秒/);
+            if (m) domSec = Math.max(domSec, Number(m[1]) || 0);
+          }
+        }
+      } catch (e) {}
+
+      let objSec = 0;
+      const roots = [cur?.world?.player, cur?.world, cur?.save, cur];
+      const walk = (node, path, depth, seen) => {
+        if (!node || typeof node !== 'object' || depth > 4 || seen.has(node)) return;
+        seen.add(node);
+        let entries;
+        try { entries = Object.entries(node); } catch (e) { return; }
+        for (let i = 0; i < Math.min(entries.length, 80); i++) {
+          const [k, v] = entries[i];
+          const p = path + '.' + k;
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 100000) {
+            if (/bo|battleorders|battle_orders|command|shout|buff|war.?cry/i.test(p) && /(time|sec|rem|dur|left|ttl|exp)/i.test(p)) {
+              if (v > objSec) objSec = v;
+            }
+          } else if (v && typeof v === 'object') {
+            walk(v, p, depth + 1, seen);
+          }
+        }
+      };
+      roots.forEach((r, idx) => { if (r) walk(r, 'r' + idx, 0, new Set()); });
+      return Math.max(domSec, objSec);
+    };
+
+    const sendWeaponSwap = cur => {
+      const targets = [
+        cur?.swapWeapons,
+        cur?.switchWeapons,
+        cur?.toggleWeaponSwap,
+        cur?.world?.swapWeapons,
+        cur?.frontend?.actions?.swapWeapons
+      ];
+      for (let i = 0; i < targets.length; i++) {
+        const fn = targets[i];
+        if (typeof fn === 'function') {
+          try { fn.call(cur); return true; } catch (e) {}
+        }
+      }
+      const canvas = D.querySelector('canvas') || D.body;
+      try { canvas?.focus?.(); } catch (e) {}
+      const evInit = { key: 'w', code: 'KeyW', keyCode: 87, which: 87, bubbles: true, cancelable: true };
+      [D, W, canvas].forEach(t => {
+        if (!t || !t.dispatchEvent) return;
+        try { t.dispatchEvent(new KeyboardEvent('keydown', evInit)); } catch (e) {}
+        try { t.dispatchEvent(new KeyboardEvent('keyup', evInit)); } catch (e) {}
+      });
+      return true;
+    };
+
+    const tickAutoBoSwap = cur => {
+      const isPlaying = Boolean(cur && cur.state === 'playing' && !cur.runOver && !cur.paused && !cur.world?.paused && !getBlockedMode(cur) && cur.world?.player);
+      if (!cfg.autoBoSwap || !isPlaying) {
+        if (boState.phase !== 'idle') {
+          boState.phase = 'idle';
+          boState.retries = 0;
+        }
+        return false;
+      }
+
+      const { hpMax } = readPlayerHp(cur);
+      const buffSec = scanBoBuffSec(cur);
+      const now = Date.now();
+
+      if (!boState.baselineMaxHp && hpMax > 0) boState.baselineMaxHp = hpMax;
+      const hpElevated = boState.baselineMaxHp > 0 && hpMax > boState.baselineMaxHp * 1.15;
+
+      const startCast = () => {
+        boState.castBuffSecAtStart = buffSec;
+        boState.waitStartedAt = now;
+        boState.retries = 0;
+        boState.phase = 'wait_buff';
+        sendWeaponSwap(cur);
+        setStatus('切換戰爭召喚中...');
+      };
+
+      if (boState.phase === 'idle') {
+        if (!hpElevated || (buffSec > 0 && buffSec <= 15)) {
+          startCast();
+          return true;
+        }
+        return false;
+      }
+
+      if (boState.phase === 'wait_buff') {
+        const buffRefreshed = (buffSec > 0 && buffSec > boState.castBuffSecAtStart + 5) || (!boState.castBuffSecAtStart && buffSec > 0 && hpElevated);
+        if (buffRefreshed || (hpElevated && now - boState.waitStartedAt >= 1800)) {
+          sendWeaponSwap(cur);
+          boState.phase = 'hold_main';
+          boState.nextCheckAt = now + Math.max(2, (buffSec || 25) - 12) * 1000;
+          setStatus('已上戰爭召喚，切回主武');
+          return true;
+        }
+        if (now - boState.waitStartedAt > 8000) {
+          if (boState.retries < 2) {
+            boState.retries++;
+            boState.waitStartedAt = now;
+            sendWeaponSwap(cur);
+            setStatus('重試切換戰爭召喚 (' + boState.retries + '/2)');
+          } else {
+            sendWeaponSwap(cur);
+            boState.phase = 'hold_main';
+            boState.nextCheckAt = now + 15000;
+            setStatus('切武逾時，先回主武');
+          }
+        }
+        return true;
+      }
+
+      if (boState.phase === 'hold_main') {
+        const lostBase = boState.baselineMaxHp > 0 && hpMax > 0 && hpMax <= boState.baselineMaxHp * 1.05;
+        if (lostBase || (buffSec > 0 && buffSec <= 12) || (now >= boState.nextCheckAt && buffSec === 0)) {
+          startCast();
+          return true;
+        }
+      }
+      return false;
+    };
+
     const stopBotLoop = reasonMsg => {
       cfg.running = false;
+      boState.phase = 'idle';
+      boState.retries = 0;
       if (G()) G().walkTarget = null;
       btnEl.textContent = '啟動自動掛機';
       btnEl.style.background = '#8c2d19';
@@ -2197,13 +2350,15 @@
       cfg.pickKeysOrgans = pickKoEl.checked;
       cfg.pickCodex = pickCodexEl.checked;
       cfg.keepEthereal = keepEthEl.checked;
-      cfg.autoChest = chestEl.checked;
+      cfg.autoBoSwap = boSwapEl.checked;
+      cfg.autoChest = true;
+      cfg.antiPause = true;
       cfg.lowPower = lowEl.checked;
-      cfg.antiPause = apEl.checked;
       cfg.mode = box.querySelector('input[name="ac-mode"]:checked').value;
       cfg.replayFloor = Math.max(1, parseInt(D.getElementById('ac-floor').value, 10) || 1);
       saveCfg();
       fullInvState.detectedAt = 0; fullInvState.reason = '';
+      boState.phase = 'idle'; boState.retries = 0;
       cfg.running = true;
       btnEl.textContent = '停止掛機 (運行中)';
       btnEl.style.background = '#2e6b3e';
@@ -2215,7 +2370,7 @@
     };
     btnEl.onclick = () => toggleAutoBot();
 
-    // ==================== 喝勝大神爬塔 / 鑰匙 / 特殊關卡邏輯 ====================
+    // ==================== 爬塔 / 鑰匙 / 特殊關卡邏輯 ====================
     const getKeyCounts = (cur, rows) => {
       const res = { pk1: 0, pk2: 0, pk3: 0, mbr: 0, dhn: 0, bey: 0 };
       const sv = cur?.save;
@@ -2588,6 +2743,10 @@
         applyLowPower();
         dbgEl.textContent = '連線:' + (cur ? '正常' : '尋找中') + ' | 狀態:' + (cur ? cur.state : '-') + ' | 結束:' + (cur && cur.runOver ? '是' : '否');
         if (cur && keyInfoEl) renderKeyInfoText(getKeyCounts(cur));
+
+        // 即使未開自動爬層，只要勾選「自動切換戰爭召喚」且在 playing 也會運作
+        tickAutoBoSwap(cur);
+
         if (!cfg.running) return;
         if (!cur) return setStatus('尋找遊戲實例...');
         if (autoResume(cur)) return;
@@ -2654,7 +2813,7 @@
               cur.world.player.y = p.y;
               if (typeof cur.callPortal === 'function') cur.callPortal(p);
             }
-          } else {
+          } else if (boState.phase === 'idle') {
             setStatus('原地站樁輸出中...');
           }
         }
